@@ -1,0 +1,153 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The top-level CMakeLists builds the native code and makes the app's
+// libmain.so on Android. Gradle passes the NDK toolchain itself; these are the
+// game's own switches.
+def skynetAbi = project.findProperty('SKYNET_ABI') ?: 'arm64-v8a'
+// The engine's checkout; default external/retroeng (cmake/engine.cmake).
+def retroengDir = project.findProperty('RETROENG_DIR')
+// An unpacked RetroEng SDK (android-arm64) in place of the checkout: SDL3 is
+// static in its libraries and SDL's Java comes from its jar, not
+// src/main/java/org/libsdl.
+def retroengSdk = project.findProperty('SKYNET_RETROENG_SDK')
+// A store build: no All files access (stores refuse it for a game); the
+// setup always copies the player's folder into the app.
+def storeBuild = project.findProperty('SKYNET_STORE_BUILD') == 'true'
+
+// A checkout build: the engine's SAF Java (PickedTree), apart from its own
+// copy of SDL's Java; an SDK has it in its jar.
+def engineJava = file('../../out/android/retroeng-java')
+def syncEngineJava = tasks.register('syncEngineJava', Sync) {
+    from "${retroengDir ?: '../../external/retroeng'}/android/app/src/main/java"
+    include 'org/retroeng/app/SafFiles.java', 'org/retroeng/app/FolderPicker.java'
+    into engineJava
+}
+tasks.named('preBuild') { dependsOn syncEngineJava }
+
+// The version is the CMake project's: "1.8.0" is code 10800, as the C# app's.
+def cmakeText = file('../../CMakeLists.txt').text
+def skynetVersion = (cmakeText =~ /project\(SkyNetCpp VERSION ([0-9]+)\.([0-9]+)\.([0-9]+)/)[0]
+def major = skynetVersion[1] as int
+def minor = skynetVersion[2] as int
+def patch = skynetVersion[3] as int
+
+// out/android, apart from the sources.
+layout.buildDirectory = file('../../out/android/app')
+
+android {
+    namespace = 'net.skynetport.skynet'
+    compileSdk = 37
+    compileSdkMinor = 2
+    ndkVersion = '30.0.16248370'
+
+    defaultConfig {
+        applicationId = 'net.skynetport.skynet'
+        // getifaddrs (LAN discovery) arrived in API 24; the C# Android app
+        // targets 26.
+        minSdk = 26
+        targetSdk = 36
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = "${major}.${minor}.${patch}"
+        buildConfigField 'boolean', 'STORE_BUILD', storeBuild ? 'true' : 'false'
+
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_PLATFORM=android-26',
+                          '-DANDROID_STL=c++_static',
+                          '-DSKYNET_BUILD_TESTS=OFF',
+                          '-DCMAKE_BUILD_TYPE=Release'
+                // The engine's own tests exist only in a source build; its
+                // SDL3 is static there too (an older cache may say OFF).
+                if (!retroengSdk) {
+                    arguments '-DRETROENG_BUILD_TESTS=OFF',
+                              '-DRETROENG_SDL3_STATIC=ON'
+                }
+                if (retroengDir) {
+                    arguments "-DRETROENG_DIR=${retroengDir}"
+                }
+                if (retroengSdk) {
+                    arguments "-DSKYNET_RETROENG_SDK=${retroengSdk}"
+                }
+                abiFilters skynetAbi
+            }
+        }
+        ndk {
+            abiFilters skynetAbi
+        }
+    }
+
+    // The release APK is signed when SKYNET_KEYSTORE names a keystore
+    // (with SKYNET_KEYSTORE_PASSWORD, SKYNET_KEY_ALIAS, SKYNET_KEY_PASSWORD);
+    // unsigned without it.
+    def keystore = System.getenv('SKYNET_KEYSTORE')
+    if (keystore) {
+        signingConfigs {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv('SKYNET_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('SKYNET_KEY_ALIAS')
+                keyPassword = System.getenv('SKYNET_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (keystore) {
+                signingConfig = signingConfigs.release
+            }
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                          'proguard-rules.pro'
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            // The SDK's CMake; AGP's own default (3.22.1) is usually not
+            // installed. Change this to the version in your SDK if it differs.
+            version '4.1.2'
+            path '../../CMakeLists.txt'
+            buildStagingDirectory = file('../../out/android/cxx')
+        }
+    }
+
+    sourceSets.main {
+        jniLibs.srcDir 'libs'
+        assets.srcDirs = ['src/main/assets']
+        if (retroengSdk) {
+            java.exclude 'org/libsdl/**'
+        } else {
+            java.srcDir engineJava
+        }
+    }
+    // The store's overlay drops the storage permissions.
+    if (storeBuild) {
+        sourceSets.debug.manifest.srcFile 'src/store/AndroidManifest.xml'
+        sourceSets.release.manifest.srcFile 'src/store/AndroidManifest.xml'
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // The engine compiles and embeds its shaders, so the APK needs no separate
+    // shader asset tree.
+    applicationVariants.all { variant ->
+        tasks["merge${variant.name.capitalize()}Assets"]
+            .dependsOn("externalNativeBuild${variant.name.capitalize()}")
+    }
+
+    lint {
+        abortOnError = false
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    if (retroengSdk) {
+        implementation files("${retroengSdk}/android/retroeng-android.jar")
+    }
+}

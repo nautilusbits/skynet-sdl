@@ -1,0 +1,65 @@
+# The headers and libraries SDL3 is built against on Linux (it loads the
+# libraries at run time): sha256 and path of Debian 11 packages in
+# snapshot.debian.org/archive/debian/20240831T000000Z, from its
+# dists/bullseye/main/binary-amd64/Packages.xz. Read by linux_sysroot.cmake.
+9fbcda6af06d8db9cd8a48b581570aa8fee862bfc43b6f569a66503ae7d83211 pool/main/libx/libx11/libx11-dev_1.7.2-1+deb11u2_amd64.deb
+2b3b959cb10c07be065eb638a8577fe20f282045aaef76425dbd7310d1244b8c pool/main/libx/libx11/libx11-6_1.7.2-1+deb11u2_amd64.deb
+d5568d587d9ad2664c34c14b0ac538ccb3c567e126ee5291085a8de704a565f5 pool/main/x/xorgproto/x11proto-dev_2020.1-1_all.deb
+b75544f334c8963b8b7b0e8a88f8a7cde95a714dddbcda076d4beb669a961b58 pool/main/libx/libxcb/libxcb1-dev_1.14-3_amd64.deb
+d5e0f047ed766f45eb7473947b70f9e8fddbe45ef22ecfd92ab712c0671a93ac pool/main/libx/libxcb/libxcb1_1.14-3_amd64.deb
+d1a7f5d484e0879b3b2e8d512894744505e53d078712ce65903fef2ecfd824bb pool/main/libx/libxau/libxau-dev_1.0.9-1_amd64.deb
+679db1c4579ec7c61079adeaae8528adeb2e4bf5465baa6c56233b995d714750 pool/main/libx/libxau/libxau6_1.0.9-1_amd64.deb
+c6733e5f6463afd261998e408be6eb37f24ce0a64b63bed50a87ddb18ebc1699 pool/main/libx/libxdmcp/libxdmcp-dev_1.1.2-3_amd64.deb
+ecb8536f5fb34543b55bb9dc5f5b14c9dbb4150a7bddb3f2287b7cab6e9d25ef pool/main/libx/libxdmcp/libxdmcp6_1.1.2-3_amd64.deb
+6ec5a08a4bb32c0dc316617f4bbefa8654c472d1cd4412ab8995f3955491f4a8 pool/main/libb/libbsd/libbsd0_0.11.3-1+deb11u1_amd64.deb
+9e425b3c128b69126d95e61998e1b5ef74e862dd1fc953d91eebcc315aea62ea pool/main/libm/libmd/libmd0_1.0.3-3_amd64.deb
+0aa17565287ca8a37914e043789ee33c6e1f987acf346dac7175165009c5db7c pool/main/libx/libxext/libxext-dev_1.3.3-1.1_amd64.deb
+dc1ff8a2b60c7dd3c8917ffb9aa65ee6cda52648d9150608683c47319d1c0c8c pool/main/libx/libxext/libxext6_1.3.3-1.1_amd64.deb
+c84c43ad4d596bd673288f6035ced4755468b873149181936a0c1fc99cff78aa pool/main/libx/libxcursor/libxcursor-dev_1.2.0-2_amd64.deb
+d9fee761e4c50572c3ce3c3965b70fcfecd277d0d7d598e102134d12757a3d11 pool/main/libx/libxcursor/libxcursor1_1.2.0-2_amd64.deb
+736309ff476f0e1594f855cf44e2fb20bf1e594518ce2259eb9b2dd93917f2db pool/main/libx/libxi/libxi-dev_1.7.10-1_amd64.deb
+4d583f43b5396ca5434100a7274613e9983357d80875a47b29a4f3218fe0bec0 pool/main/libx/libxi/libxi6_1.7.10-1_amd64.deb
+bacfcd67ca931839a2e2ae87922ecb40e2870470afa86d0c7245288825da2340 pool/main/libx/libxfixes/libxfixes-dev_5.0.3-2_amd64.deb
+58622d0d65c3535bd724c4da62ae7acb71e0e8f527bcbd65daf8c97e6f0ef843 pool/main/libx/libxfixes/libxfixes3_5.0.3-2_amd64.deb
+67d40174015e8b4e3e2fe3b6fb2990943321a168e0fbb2d12082f637914a0a2e pool/main/libx/libxrandr/libxrandr-dev_1.5.1-1_amd64.deb
+8fdd8ba4a8ad819731d6bbd903b52851a2ec2f9ef4139d880e9be421ea61338c pool/main/libx/libxrandr/libxrandr2_1.5.1-1_amd64.deb
+135ed7c8a589e17d21718a91b5a7da48159f33c85e0b337aae9b9f484d3a4954 pool/main/libx/libxrender/libxrender-dev_0.9.10-1_amd64.deb
+3ea17d07b5aa89012130e2acd92f0fc0ea67314e2f5eab6e33930ef688f48294 pool/main/libx/libxrender/libxrender1_0.9.10-1_amd64.deb
+11968b1ac7a10de3731be164b343a3c960633a003ee5629770e06927222ef36b pool/main/libx/libxss/libxss-dev_1.2.3-1_amd64.deb
+85cce16368f08a878fa892fbc54520fc654d00769cde6d300b8b802734a993c0 pool/main/libx/libxss/libxss1_1.2.3-1_amd64.deb
+9ed56e0fd5807afe20cfee8fad16c657c6d7410d7934d8726584794bd77ea989 pool/main/libx/libxtst/libxtst-dev_1.2.3-1_amd64.deb
+7072f9be17abdb9c5af7d052b19c84d1a6c1c13c30c120a98d284ba73d2da73f pool/main/libx/libxtst/libxtst6_1.2.3-1_amd64.deb
+1202d8c64e670876b58f5b3d3f797b1848ec462f7caeef8b1e597ecea18570b6 pool/main/libx/libxkbcommon/libxkbcommon-dev_1.0.3-2_amd64.deb
+d74d0b9f0a6641b44c279644c7ac627fa7a9b92350b7c6ff37da94352885bcfc pool/main/libx/libxkbcommon/libxkbcommon0_1.0.3-2_amd64.deb
+3265bf05c0cea760d0e8f5fb5fc68b0f154911de23503e02232dfa59f6b6490c pool/main/w/wayland/libwayland-dev_1.18.0-2~exp1.1_amd64.deb
+4baf16bb3a35823251453368ee078b6be6a14f97b05c19783b5acd4232a608ea pool/main/w/wayland/libwayland-client0_1.18.0-2~exp1.1_amd64.deb
+1b48d1d8e17a95b28a2876c7f2a95667ee1618a5f586d4dff05aeb09488172cb pool/main/w/wayland/libwayland-cursor0_1.18.0-2~exp1.1_amd64.deb
+b98e636f08eca9e818e326fc8cd75810dbb50b1ed4e3586c2394e11248e29275 pool/main/w/wayland/libwayland-egl1_1.18.0-2~exp1.1_amd64.deb
+774e97053d524549044b332469d13eec70c989b4bc00a592019512c17a92978e pool/main/w/wayland/libwayland-bin_1.18.0-2~exp1.1_amd64.deb
+1df9a6e304bdaebdd53e1044c6eadcda95c914119e9426c2866eaa619a49c85b pool/main/w/wayland/libwayland-server0_1.18.0-2~exp1.1_amd64.deb
+ca2c71d9c68b1944b689606f12acf8023bad1b5083e8413894fd41ad0b977d20 pool/main/libf/libffi/libffi-dev_3.3-6_amd64.deb
+30ca89bfddae5fa6e0a2a044f22b6e50cd17c4bc6bc850c579819aeab7101f0f pool/main/libf/libffi/libffi7_3.3-6_amd64.deb
+2847662b23487d5b1e467bca8cc8753baa880f794744a9b492c978bd5514b286 pool/main/libg/libglvnd/libegl-dev_1.3.2-1_amd64.deb
+3a5583ebd7a9d8ad102484db9637c409561428d21345037b310c4ef2ca8e8837 pool/main/libg/libglvnd/libegl1_1.3.2-1_amd64.deb
+52a4464d181949f5ed8f7e55cca67ba2739f019e93fcfa9d14e8d65efe98fffc pool/main/libg/libglvnd/libglvnd0_1.3.2-1_amd64.deb
+a6487873f2706bbabf9346cdb190f47f23a1464f31cecf92c363bac37c342f2f pool/main/libg/libglvnd/libgl-dev_1.3.2-1_amd64.deb
+73d8b3fa8d161c7a9f3dcb38718925eaf8dbd9d94c1d687087b23aa0719f53e5 pool/main/a/alsa-lib/libasound2-dev_1.2.4-1.1_amd64.deb
+d8c9b5182768db2a7c5c73f1eed0b1be1431ae4f41084d502b325d06d5b0f648 pool/main/a/alsa-lib/libasound2_1.2.4-1.1_amd64.deb
+371d2218a1f30b77f22d3781c2956b876a75d11e5ef7c3e2e7485fe5f52b9862 pool/main/p/pulseaudio/libpulse-dev_14.2-2_amd64.deb
+f2d2ed93c03cff7cf081d401d855d67e1f73b65dec02687d309e0d72e7d1159d pool/main/p/pulseaudio/libpulse0_14.2-2_amd64.deb
+75b25b927b11767e650552db987676332a0f5cd23adc8b5f6cd8d57e78c3f298 pool/main/d/dbus/libdbus-1-dev_1.12.28-0+deb11u1_amd64.deb
+fc7c43086fd5330fef47eb9bd6b50972a0b351fa5d08a1e075ddbc4101e2c4a2 pool/main/d/dbus/libdbus-1-3_1.12.28-0+deb11u1_amd64.deb
+bb3bc12a1c973805fdee8f19900646df9cca4dda13f320879f5e4d81ffcfcf1d pool/main/s/systemd/libudev-dev_247.3-7+deb11u5_amd64.deb
+1db2b4498ae8fc80aaf06e3cf3adc479ae415d0ece1b475e86544de165931865 pool/main/s/systemd/libudev1_247.3-7+deb11u5_amd64.deb
+aaa47aa5db42c7b7b52246b3dc9456cc865faa8f726cbb58b94f81a1d3691075 pool/main/p/pkgconf/pkgconf_1.7.4~git20210206+dcf529b-3_amd64.deb
+ec3eaa7729399618482c11064f0c15d5d6d41186d0d4fa43fa04ace12e9be015 pool/main/p/pkgconf/libpkgconf3_1.7.4~git20210206+dcf529b-3_amd64.deb
+b29ea9026561ef0019a57b8b192bf08f725976cd1dddd3fc6bcf876840350989 pool/main/libx/libxml2/libxml2_2.9.10+dfsg-6.7+deb11u4_amd64.deb
+2bf5c46254f527865bfd6368e1120908755fa57d83634bd7d316c9b3cfd57303 pool/main/i/icu/libicu67_67.1-7_amd64.deb
+1c79a02415ca5ee7234ac60502fb33ee94fa70b02d1c329a6a14178f8329c435 pool/main/x/xz-utils/liblzma5_5.2.5-2.1~deb11u1_amd64.deb
+5744040c4735bcdd51238aebfa3e402b857244897f1007f61154982ebe5abbd7 pool/main/e/expat/libexpat1_2.2.10-2+deb11u5_amd64.deb
+03d2ab2174af76df6f517b854b77460fbdafc3dac0dca979317da67538159a3e pool/main/z/zlib/zlib1g_1.2.11.dfsg-2+deb11u2_amd64.deb
+# Sources of the sysroot's tools for a Windows host (pkgconf, wayland-scanner
+# and its expat), compiled by Zig: "source sha256 path".
+source 644361ada2942be05655d4452eb018791647c31bba429b287f1f68deb2dc6840 pool/main/p/pkgconf/pkgconf_1.8.1.orig.tar.xz
+source 102d5556db1524a7737ab76e358b03e5b92a7718f1ac1520bf9686bfd09c8e4a pool/main/w/wayland/wayland_1.18.0.orig.tar.gz
+source 62e280f5fd29a5b70973f623e20a7412c3e3912c2684cb0e462e2c881be129e1 pool/main/e/expat/expat_2.2.10.orig.tar.gz

@@ -1,0 +1,35 @@
+// The exe's Windows resources (made by skynet_exe_resources in CMakeLists.txt):
+// its icon, as the C# port's ApplicationIcon, its manifest, and the version the
+// C# SDK writes from <Version> and <AssemblyName>. SDL takes the first icon for
+// its windows too.
+
+#include <winver.h>
+
+1 ICON "@SKYNET_RC_ICON@"
+
+@SKYNET_RC_MANIFEST@
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "000004b0"
+        BEGIN
+            VALUE "CompanyName", "@SKYNET_RC_NAME@"
+            VALUE "FileDescription", "@SKYNET_RC_NAME@"
+            VALUE "FileVersion", "@PROJECT_VERSION@.0"
+            VALUE "InternalName", "@SKYNET_RC_NAME@"
+            VALUE "OriginalFilename", "@SKYNET_RC_NAME@.exe"
+            VALUE "ProductName", "@SKYNET_RC_NAME@"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0, 1200
+    END
+END

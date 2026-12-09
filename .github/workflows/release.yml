@@ -1,7 +1,7 @@
-# Native AOT builds for Linux and macOS (the Windows build and the APK are made locally).
-# A pushed tag v* or a manual run with a tag attaches the archives to that release.
-#   tag v1.2.3 ─► test ─► publish game + editor ─► licences ─► smoke run ─► archive ─► release asset
-name: Release builds
+name: macOS builds
+
+# Windows, Linux and Android packages are built and uploaded by hand; this
+# builds the macOS packages from the public RetroEng SDK and attaches them.
 
 on:
   push:
@@ -15,58 +15,47 @@ on:
 permissions:
   contents: write
 
+env:
+  SDK_VERSION: '1.0.0'
+  SDK_REPO: nautilusbits/retroeng-packages
+
 jobs:
-  build:
+  macos:
     strategy:
       fail-fast: false
       matrix:
         include:
-          # 22.04: an older glibc, so the binary runs on more distributions.
-          - { os: ubuntu-22.04, rid: linux-x64 }
-          - { os: macos-15, rid: osx-arm64 }
-          - { os: macos-15-intel, rid: osx-x64 }
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
+      - name: RetroEng SDK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=retroeng-sdk-$SDK_VERSION-macos-${{ matrix.arch }}.tar.gz
+          mkdir -p sdk-download
+          gh release download "sdk-$SDK_VERSION" -R "$SDK_REPO" \
+            -p "$archive" -p SHA256SUMS -D sdk-download
+          (cd sdk-download && grep " $archive\$" SHA256SUMS | shasum -a 256 -c -)
+          mkdir -p sdk && tar -C sdk -xzf "sdk-download/$archive"
+          root=$(dirname "$(find "$PWD/sdk" -path '*/lib/cmake/RetroEng' -type d | head -1)")
+          echo "SDK_ROOT=$(dirname "$(dirname "$root")")" >> "$GITHUB_ENV"
 
-      - name: AOT prerequisites (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
-
-      - name: Tests (without game data the data tests skip)
-        run: dotnet test -c Release
-
-      - name: Publish
+      - name: Build and test
         shell: bash
         run: |
-          ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)
-          eng=$(sed -n 's:.*<RetroEngVersion>\(.*\)</RetroEngVersion>.*:\1:p' Directory.Build.props | head -1)
-          name=skynet-sdl-$ver-${{ matrix.rid }}
-          out=dist/$name
-          dotnet publish src/SkyNet.App/SkyNet.App.csproj -c Release -r ${{ matrix.rid }} -o $out
-          dotnet publish src/SkyNet.Edit/SkyNet.Edit.csproj -c Release -r ${{ matrix.rid }} -o $out
-          rm -rf $out/*.dbg $out/*.dSYM $out/SkyNet.Verify*
-
-          # The licences every copy carries (the engine's licence asks for its text and notices).
-          pkg=$HOME/.nuget/packages/retroeng.core/$eng
-          cp LICENSE THIRD-PARTY-NOTICES.txt README.md CHANGELOG.md $out/
-          cp $pkg/LICENSE-RetroEng.txt $out/
-          cp $pkg/THIRD-PARTY-NOTICES.txt $out/THIRD-PARTY-NOTICES-RetroEng.txt
-          mkdir -p $out/config && cp config/*.sample* $out/config/
-
-          # Smoke run: the binary and its libraries load.
-          $out/skynet-sdl --help | head -3
-
-          tar -C dist -czf dist/$name.tar.gz $name
-          echo "ARCHIVE=dist/$name.tar.gz" >> $GITHUB_ENV
+          ./build.sh test -DSKYNET_RETROENG_SDK="$SDK_ROOT"
+          ./build.sh dist-host -DSKYNET_RETROENG_SDK="$SDK_ROOT"
+          ls dist
+          echo "ARCHIVE=$(ls dist/skynet-sdl-*-macos-*.tar.gz | head -1)" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.rid }}
+          name: macos-${{ matrix.arch }}
           path: ${{ env.ARCHIVE }}
 
       - name: Attach to the release

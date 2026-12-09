@@ -1,0 +1,48 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/zig.cmake",
+      "environment": {
+        "ZIG_GLOBAL_CACHE_DIR": "${sourceDir}/out/zig",
+        "ZIG_LOCAL_CACHE_DIR": "${sourceDir}/out/zig-objects"
+      },
+      "cacheVariables": {
+        "SKYNET_DEPS_DIR": "${sourceDir}/out/deps",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Dev: quick to compile, symbols, asserts, the tests",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "SKYNET_BUILD_TESTS": "ON" }
+    },
+    {
+      "name": "release",
+      "displayName": "Release: -O3, symbols beside the exe",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "SKYNET_BUILD_TESTS": "OFF" }
+    },
+    {
+      "name": "release-linux",
+      "displayName": "Release for Linux x64, cross-compiled from Windows",
+      "inherits": "release",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/zig-linux.cmake"
+    }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev", "targets": ["skynet", "skynet_edit", "skynet_master"] },
+    { "name": "test", "configurePreset": "dev", "targets": ["skynet_all_tests"] },
+    { "name": "release", "configurePreset": "release", "targets": ["skynet", "skynet_edit", "skynet_master"] },
+    { "name": "release-linux", "configurePreset": "release-linux", "targets": ["skynet", "skynet_edit", "skynet_master"] }
+  ],
+  "testPresets": [
+    { "name": "test", "configurePreset": "dev", "output": { "verbosity": "verbose" } }
+  ]
+}

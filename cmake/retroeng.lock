@@ -1,0 +1,3 @@
+# The engine this commit of the game is built and tested with. Read by
+# cmake/engine.cmake, which warns when external/retroeng is another one.
+commit f35ddfdfa6f883243d5663484990eccf7422a86d

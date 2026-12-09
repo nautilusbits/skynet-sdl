@@ -1,0 +1,81 @@
+# What plays in a map: the soldier, weapons, robots, vehicles, the campaign, and
+# what its HUD shows.
+add_library(skynet_gameplay STATIC
+    automap/automap_camera.cpp
+    campaign/behaviour_bridge.cpp
+    campaign/campaign_controls.cpp
+    campaign/destruction_table.cpp
+    campaign/game_session.cpp
+    campaign/game_session_maps.cpp
+    campaign/game_session_save.cpp
+    campaign/hit_flash.cpp
+    campaign/level_pickups.cpp
+    campaign/level_targets.cpp
+    campaign/map_robots.cpp
+    campaign/map_states.cpp
+    campaign/map_world.cpp
+    campaign/message_typing.cpp
+    campaign/mission_end.cpp
+    campaign/mission_grants.cpp
+    campaign/mission_kit.cpp
+    campaign/mission_library.cpp
+    campaign/mission_route.cpp
+    campaign/mission_stats.cpp
+    campaign/pickup_table.cpp
+    campaign/pilot.cpp
+    campaign/play_script.cpp
+    campaign/radiation.cpp
+    campaign/robot_scanner.cpp
+    campaign/save_game.cpp
+    campaign/session_commands.cpp
+    campaign/session_sounds.cpp
+    campaign/session_texts.cpp
+    campaign/soldier.cpp
+    campaign/soldier_hazards.cpp
+    demos/campaign_demo.cpp
+    demos/demo_runner.cpp
+    demos/session_hash.cpp
+    enemies/ais_brain.cpp
+    enemies/difficulty.cpp
+    enemies/enemy.cpp
+    enemies/enemy_alert.cpp
+    enemies/enemy_combat.cpp
+    enemies/enemy_improved.cpp
+    enemies/enemy_models.cpp
+    enemies/enemy_nav.cpp
+    enemies/enemy_part.cpp
+    enemies/player_trail.cpp
+    enemies/robot_anims.cpp
+    enemies/robot_colliders.cpp
+    enemies/robot_nav.cpp
+    enemies/robot_pose.cpp
+    enemies/robot_rig.cpp
+    enemies/robots.cpp
+    enemies/wreckage.cpp
+    hud/hud_font.cpp
+    hud/hud_state.cpp
+    hud/message_box.cpp
+    hud/status_queue.cpp
+    hud/text_layout.cpp
+    hud/ui_metrics.cpp
+    navigation/nav_agents.cpp
+    player/player_controller.cpp
+    player/player_start.cpp
+    vehicles/hull.cpp
+    vehicles/map_border.cpp
+    vehicles/ramming.cpp
+    vehicles/vehicle_controller.cpp
+    vehicles/vehicle_guns.cpp
+    vehicles/vehicle_rig.cpp
+    weapons/damage.cpp
+    weapons/impact_pieces.cpp
+    weapons/inventory.cpp
+    weapons/projectile.cpp
+    weapons/scanner.cpp
+    weapons/weapon_data.cpp
+    weapons/weapon_system.cpp
+)
+target_include_directories(skynet_gameplay PUBLIC "${SKYNET_SOURCE_ROOT}")
+target_link_libraries(skynet_gameplay
+    PUBLIC skynet_world skynet_audio skynet_storage retroeng_platform
+    PRIVATE skynet_warnings)

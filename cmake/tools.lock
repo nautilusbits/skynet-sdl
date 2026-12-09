@@ -1,0 +1,13 @@
+# The build's pinned tools: name host version sha256 url.
+# Read by build.cmd, build.sh (cmake), cmake/build.cmake (the rest) and
+# cmake/toolchains/zig.cmake (the versions). Hashes: cmake-4.5.1-SHA-256.txt of
+# the CMake release, ziglang.org/download/index.json, the Ninja release's asset
+# digests.
+cmake windows-x86_64 4.5.1 bfe6eadb245dc8213e0d3feea316b520cb2aae92f5667ffd76059ba6b05c430c https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-windows-x86_64.zip
+cmake linux-x86_64 4.5.1 83b71181fb62b4fe8f26067a9321448572e7a43bd04ff6c7f54a24c33698f16d https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-linux-x86_64.tar.gz
+cmake macos-universal 4.5.1 e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-macos-universal.tar.gz
+ninja windows-x86_64 1.13.2 07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65 https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip
+ninja linux-x86_64 1.13.2 5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6 https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip
+ninja macos-universal 1.13.2 c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip
+zig windows-x86_64 0.17.1 b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip
+zig linux-x86_64 0.17.1 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz

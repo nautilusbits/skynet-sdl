@@ -1,229 +1,194 @@
 # SkyNET SDL
 
-An unofficial, open-source C# + SDL3 port of *The Terminator: SkyNET* (Bethesda Softworks, 1996)
-that also plays *The Terminator: Future Shock*, with a mission editor (`SkyNetEdit`).
+An unofficial port of *The Terminator: SkyNET* (Bethesda Softworks, 1996) that
+also plays *The Terminator: Future Shock*, with a level editor (SkyNetEdit).
+You need your own copy of the game: no game data is included.
 
-Unofficial fan port. Not affiliated with or endorsed by Bethesda Softworks, ZeniMax or the owners
-of The Terminator. **No game data is included.**
+![HK tanks and HK-Aerials fight at sunset on MAP.270, ENHANCED look](docs/media/hk-battle.jpg)
 
-## Download
+## 2.0.0: rewritten in C++
 
-[Releases](https://github.com/nautilusbits/skynet-sdl/releases): Windows, Linux and macOS
-builds (the game `skynet-sdl` and the editor `SkyNetEdit`), the Android APK and the optional HD mod
-`skynet-hd.zip`. The Linux and macOS builds come from GitHub Actions (`.github/workflows/release.yml`);
-macOS builds are unsigned (`xattr -dr com.apple.quarantine <folder>` once). The game's data is not included: you need your own copy (below).
+Up to 1.8.0 the port was written in C#. From 2.0.0 the game, the editor, the
+master server and the Android app are C++, on our own engine, RetroEng. The C#
+code stays on branch `csharp`; 1.8.0 is its last release.
 
-## Screenshots
+What that changes for players:
 
-### The original DOS look, and ENHANCED
+- The game reaches the main menu in about a second. The first start prepares
+  the maps about 80 times faster than 1.8.0 did (on a phone, 100 s became
+  1.3 s).
+- Frames cost less: the level's static draws are kept in draw sets, flames,
+  robots and sprites cost less to build, and ENHANCED is cheaper on mid-range
+  GPUs.
+- Fixes against DOS behaviour, including most of GitHub issues #79 to #92
+  (#83, #88 and parts of #87 and #89 are still open): robot bolts and their range, drones and mines, hanging laser
+  cannons, turrets, walkers on catwalks, the laser rifle's aim and sight,
+  mouse sensitivity, map arrivals.
+- A reworked editor: plain labels and help on every item, Preview with the
+  game's console, Inspect and Fire trigger, autosave, box select.
+- Android: a new signing key. Uninstall the old app once before installing
+  2.0.0, and back up your saves first (see [Android](#android)).
 
-![DOS on the left, ENHANCED on the right](docs/media/dos-vs-enhanced.jpg)
-*The same moment on MAP.280 at dusk: the DOS renderer on the left, ENHANCED (sky, haze, lighting) on the right.*
+The full list is in [CHANGELOG.md](CHANGELOG.md).
 
-| DOS | ENHANCED |
+## The game
+
+The port reads the DOS game's own data files and never changes them. It plays
+both campaigns, SkyNET and Future Shock, with saves, demos and the DOS menus.
+
+Two looks, switched under OPTIONS > DISPLAY > LOOK:
+
+- **ORIGINAL** draws the game as SKYNET.EXE draws it.
+- **ENHANCED** adds dynamic lights, shadows, bounced light, sky and haze, and
+  improved surfaces.
+
+![ORIGINAL on the left, ENHANCED on the right, MAP.270 at sunset](docs/media/original-enhanced.gif)
+
+*The same fight drawn both ways: ORIGINAL on the left, ENHANCED on the right.*
+
+![A laser corridor on MAP.281, ORIGINAL and ENHANCED](docs/media/original-enhanced-corridor.jpg)
+
+*Inside, ENHANCED lights the walls with every shot and explosion.*
+
+| | |
 |---|---|
-| ![DOS look](docs/media/dos.jpg) | ![ENHANCED look](docs/media/enhanced.jpg) |
-| *The original 1996 look, drawn as SKYNET.EXE drew it.* | *The same frame in ENHANCED: lit sky, depth haze, muzzle-flash lighting.* |
+| ![Laser fire in a corridor on MAP.281](docs/media/corridor-lights.jpg) | ![A night street fight on MAP.230](docs/media/night-street.jpg) |
+| *MAP.281: a destroyed endoskeleton burns in a corridor.* | *MAP.230 at night: a gun tower fires, a robot explodes.* |
 
-![DOS and ENHANCED wipe](docs/media/dos-enhanced-wipe.gif)
-*An HK-Aerial shot down over the MAP.280 base, wiping between DOS and ENHANCED.*
+ROBOT AI chooses between DOS's robots (CLASSIC) and IMPROVED ones that hear,
+search and react to hits. DISPLAY > RENDERER also has two stylised
+renderers, ASCII and ENGRAVING.
 
-![HK explosion](docs/media/enhanced-explosion.jpg)
-*The HK goes down in ENHANCED.*
+### Deathmatch
 
-### Other renderers
+Network deathmatch on the DOS arenas, with bots that drive the jeeps and fly
+the HKs. Host from the menus, join over LAN or a master server, or run a
+dedicated server: [docs/multiplayer.md](docs/multiplayer.md).
 
-![Retro ASCII](docs/media/ascii.jpg)
-*RETRO ASCII: the world drawn as fine coloured glyphs.*
+![A deathmatch bot flies an HK over the arena at night](docs/media/deathmatch-hk.jpg)
 
-![Retro ASCII, green](docs/media/ascii-green.jpg)
-*RETRO ASCII in green phosphor, with an explosion.*
+*A bot flies an HK over a burning deathmatch arena.*
 
-![Point cloud](docs/media/pointcloud.jpg)
-*POINT CLOUD: the scene as a cloud of lit points.*
+### Android
 
-![TERMINATOR VISION](docs/media/terminator-vision.jpg)
-*TERMINATOR VISION in deathmatch: a machine's red point-cloud view with target tags.*
+The same game runs on Android (arm64) with touch controls. On the first start
+it asks for the game's folder: it plays it in place or copies it into the
+app's storage.
 
-### SkyNetEdit
+2.0.0 is signed with a new key, so it cannot install over 1.8.0 or older:
 
-![Editor map view](docs/media/editor-map.jpg)
-*SkyNetEdit on MAP.280: Outliner, a selected robot with its gizmo, and its Details.*
+1. Back up your saves: copy `Android/data/net.skynetport.skynet/files/saves/`
+   off the phone (uninstalling deletes that folder).
+2. Uninstall the old SkyNET app.
+3. Install `skynet-sdl-2.0.0-android.apk`, start it, pick the game's folder.
+4. Copy the saves back into the same folder.
 
-![Editor terrain mode](docs/media/editor-terrain.jpg)
-*Terrain mode: raise, lower, smooth and paint the heightmap with a brush.*
+Players who keep the game's folder in place (All files access) keep their
+saves there; back them up anyway.
 
-![Editor model viewer](docs/media/editor-model-viewer.jpg)
-*The Model Viewer playing a robot's animation clips (here the HD mod's T-800).*
+## The level editor: SkyNetEdit
 
-### The HD mod (skynet-hd)
+`skynetedit` opens the campaign's missions, single maps and deathmatch arenas,
+edits them and saves the changes as a mod. The original data stays untouched.
 
-![HD robots](docs/media/hd-mod-robots.jpg)
-*Raptor walkers in the MAP.210 trench, as HD models.*
+![SkyNetEdit: a truck cab placed on MAP.270](docs/media/editor-place.jpg)
 
-![HD HK-Aerial](docs/media/hd-mod-hk.jpg)
-*An HK-Aerial over the city ruins, and the 3D gun in hand.*
+*Place: every prop, robot, pickup, marker and light with a plain
+description. Drop it into the view and move it with the gizmo; Details shows
+and edits its values.*
 
-![HD gun in hand](docs/media/hd-mod-gun.jpg)
-*A 3D assault rifle firing at an HK at dusk.*
+- **Place.** Filter by name, description or your own notes; right-click to
+  find an item on the map or place it where the camera looks.
+- **Terrain.** Raise, lower, smooth, flatten, paint and turn the heightmap
+  with a brush; import and export it as PNG.
+- **Triggers.** The selected object's chain is drawn as lines in the view and
+  listed in Details; the Trigger graph window shows whole chains.
+- **Preview (F5).** Plays the edited level inside the editor, with your key
+  bindings and the game's console (`` ` ``).
+- **Inspect (F8).** In Preview, labels robots (health, damage, AI state),
+  destructibles and triggers in the view, and pauses the game.
+- **Fire trigger (F6).** Starts Preview from the camera and sets the
+  selected trigger off.
+- **MCP.** `skynetedit --mcp [port]` (or Preferences) lets AI agents drive the
+  editor over MCP on `http://127.0.0.1:<port>/mcp`.
+- Autosave every 3 minutes, box select, undo, F1 help on the item under the
+  pointer, Help > Keys for every key.
 
-![HD HK cockpit](docs/media/hd-mod-hk-cockpit.jpg)
-*Flying the HK on MAP.270.*
+| | |
+|---|---|
+| ![Trigger chain lines from a lever to the gate doors on MAP.210](docs/media/editor-triggers.jpg) | ![The terrain brush raising a ridge on MAP.270](docs/media/editor-terrain.jpg) |
+| *A lever's chain to the gate doors on MAP.210.* | *Terrain mode: the raise brush grows a ridge.* |
 
-### Deathmatch with bots
+![Inspect labels robots in Preview on MAP.280](docs/media/editor-inspect.jpg)
 
-![Deathmatch](docs/media/deathmatch.gif)
-*Deathmatch on MAP.605 against eight bots: jeeps and HKs included.*
+*Inspect in Preview: every robot's health and AI state on MAP.280.*
 
-![Deathmatch, a jeep burns](docs/media/deathmatch-jeep.jpg)
-*A bot's jeep burning at the gas station.*
+## Download and install
 
-![Deathmatch, bots in vehicles](docs/media/deathmatch-bot-jeep.jpg)
-*Bots take the vehicles: an HK flies low past a parked jeep.*
+[Releases](https://github.com/nautilusbits/skynet-sdl/releases) has:
 
-### Future Shock
+| File | For |
+|---|---|
+| `skynet-sdl-<version>-windows-x64.zip` | Windows x64: the game `skynet-sdl.exe` and the editor `skynetedit.exe` |
+| `skynet-sdl-<version>-linux-x64.tar.gz` | Linux x64, glibc 2.28 or newer |
+| `skynet-sdl-<version>-android.apk` | Android, arm64 |
 
-![Future Shock](docs/media/future-shock.jpg)
-*Future Shock's data runs in the same engine.*
-
-## You need
-
-A legal copy of SkyNET v1.01 and/or Future Shock: the folder holding `MDMDMAP2.BSA` (SkyNET) or
-`MDMDMAPS.BSA` (Future Shock). Future Shock's data is found beside SkyNET's where the installer puts
-it (`shock/GAMEDATA`).
-
-The port is tested on SkyNET v1.01 and Future Shock v1.30. Other releases (European ones, other
-patches) start too: the game warns that the data is an unknown version and plays on; small
-differences from DOS are possible there.
-
-## Installing
-
-The port replaces the DOS executable only: it reads the game's own data files and never changes them.
-
-**Windows**
-
-1. Install SkyNET (from its CD, or copy an existing install). You need the folder with the game's
-   data, usually `GAMEDATA`, holding `MDMDMAP2.BSA`.
-2. Unzip `skynet-sdl-<version>-win-x64.zip` into the game's folder, beside `GAMEDATA`:
-   ```
-   SKYNET\
-     GAMEDATA\          SkyNET's data (MDMDMAP2.BSA, ...)
-     shock\
-       GAMEDATA\        Future Shock's data (MDMDMAPS.BSA, ...), optional
-     mods\              mods (skynet-hd.zip, ...); the port creates it
-     saves\             saved games; settings sit beside the exe
-     skynet-sdl.exe     the port
-     SkyNetEdit.exe     the editor
-   ```
-3. Run `skynet-sdl.exe`. The first start prepares the maps once ("PREPARING GAME DATA").
-
-Future Shock is found in `shock\GAMEDATA` beside SkyNET's data folder (the original installer's
-layout) and then shows up under NEW GAME. `mods\` is always beside the exe (`--mods-dir <folder>`
-to move it). The data can live anywhere else: start with `skynet-sdl.exe --data <folder>` or set
-`SKYNET_DATA`.
-
-**Linux / macOS**
-
-Unpack the `.tar.gz` the same way, beside the data folder, and run `./skynet-sdl`.
-Linux needs glibc 2.35+ and a Vulkan driver. macOS builds are unsigned: run
-`xattr -dr com.apple.quarantine <folder>` once.
-
-**Android**
-
-1. Copy the game's data folder (the one holding `MDMDMAP2.BSA`) to the phone.
-2. Install `SkyNET-<version>.apk` (allow installing from this source when asked).
-3. On the first start, pick that folder: the app copies it into its own storage.
-   Long-press the app icon → Setup to change it later or to pick a mods folder.
-
-**HD mod (optional)**
-
-Copy `skynet-hd.zip` (unzipped or not) into `mods\` beside the exe and turn it on under
-OPTIONS → MODS.
-
-**SoundFont music (optional)**
-
-Put `.sf2` files into `soundfonts\` beside the exe (next to `mods\`; not a mod) and pick
-OPTIONS → DETAIL → GAMEPLAY → MUSIC = SOUNDFONT; SOUNDFONT picks the file.
-
-## Running
+You need SkyNET v1.01 and/or Future Shock v1.30 (other releases start, with a
+warning that the data is an unknown version). Unpack the package and move its
+files into your SkyNET folder, the one holding `GAMEDATA`:
 
 ```
-skynet-sdl.exe --data <the game's data folder>
+SKYNET\
+  GAMEDATA\          SkyNET's data (MDMDMAP2.BSA, ...)
+  shock\
+    GAMEDATA\        Future Shock's data (MDMDMAPS.BSA, ...), optional
+  skynet-sdl.exe     the game
+  skynetedit.exe     the editor
 ```
 
-Without `--data` the game tries `SKYNET_DATA`, then `gamedata` beside the exe or
-its parent. The first start bakes the maps ("PREPARING GAME DATA").
+Run `skynet-sdl`. The game can live anywhere else too: if it finds no data
+beside it, it asks for the SkyNET folder
+and remembers it (`--pick-data` asks again). Future Shock shows up under NEW
+GAME when its data is in `shock\GAMEDATA`.
 
-Android: on the first start the app asks for the game's folder and copies it into its own storage.
-
-Main options (`skynet-sdl.exe --help` lists all):
+Common options (`skynet-sdl --help` lists all):
 
 | Option | Effect |
-| --- | --- |
-| `--data <dir>` | the game's data folder |
+|---|---|
+| `--data <dir>` | the game's data folder (else `SKYNET_DATA`, else `gamedata` beside the game) |
 | `--mission N` / `--map N` | start mission N / on MAP.NNN |
-| `--mod <name>[,name]` / `--no-mods` | mods for this run / none |
-| `--look original\|enhanced` | DOS look or the enhanced renderer |
-| `--gpu d3d12\|vulkan` | the graphics backend |
+| `--look original\|enhanced` | the look for this run |
+| `--gpu vulkan\|d3d12` | the graphics backend |
 | `--width N --height N`, `--fullscreen` | the window |
 | `--difficulty low\|med\|high` | robots' fire rate and damage |
-| `--host=MAP.NNN` / `--join=HOST[:PORT]` | network deathmatch ([docs/multiplayer.md](docs/multiplayer.md)) |
-| `--dedicated --config server.json` | dedicated server (`config/server.sample.json`) |
-| `--record NAME` / `--playdemo NAME` | demos ([docs/demos.md](docs/demos.md)) |
+| `--dedicated --config server.json` | a dedicated deathmatch server |
 
-The in-game console (`` ` `` key) takes commands such as `far` (view distance): [docs/console.md](docs/console.md).
+Every option, with examples: [docs/command-line.md](docs/command-line.md).
+The developer console (the `` ` `` key): [docs/console.md](docs/console.md).
 
-## Building
+## Building from source
 
-.NET 10 SDK. Packages come from nuget.org; the engine (`RetroEng.*`) from its public feed
-(`nuget.config`: https://nautilusbits.github.io/retroeng-packages/index.json).
-
-```
-dotnet build SkyNet.slnx
-```
-
-| Target | Command | Needs |
-| --- | --- | --- |
-| Release (Native AOT) | `build-release.bat` → `release\skynet-sdl.exe` (`-r linux-x64` for Linux) | VS C++ tools; Vulkan SDK optional (Vulkan/Metal shaders) |
-| Editor | `build-editor.bat` | |
-| Android | `build-android.bat` → `release-android\SkyNET-<version>.apk` | android workload, Android SDK, JDK 21, Vulkan SDK |
-
-The release publish by hand: `dotnet publish src\SkyNet.App\SkyNet.App.csproj -c Release -r win-x64 -o release`.
-
-Engine work: with a RetroEng checkout at `..\..\retroeng` (or `RetroEngRoot`), build with
-`-p:UseLocalRetroEng=true` to use project references instead of the `RetroEng.*` packages.
-
-| Project | What it holds |
-| --- | --- |
-| `SkyNet.App` / `SkyNet.Android` / `SkyNet.Edit` | Game executable (desktop, Android) and mission editor. |
-| `SkyNet.Game`, `SkyNet.Data`, `SkyNet.Formats` | Game logic, extracted tables, DOS file formats. |
-| `SkyNet.Upscale` | Optional texture upscaling through an external Real-ESRGAN (ncnn/Vulkan) tool. |
-
-## Tests
+The engine is not in this repository. Build against the public
+[RetroEng SDK 1.0.0](https://github.com/nautilusbits/retroeng-packages/releases/tag/sdk-1.0.0):
 
 ```
-dotnet test -c Release
+build.cmd -DSKYNET_RETROENG_SDK=C:/sdk/retroeng-sdk-1.0.0-windows-x64
+./build.sh -DSKYNET_RETROENG_SDK=$HOME/sdk/retroeng-sdk-1.0.0-linux-x64
 ```
 
-Set `SKYNET_DATA=<the SkyNET data folder>` for the tests that need the game's data; without it they
-are skipped. Future Shock tests also need its data beside SkyNET's.
-
-## Mods
-
-Mods live in `mods/` beside the exe and are turned on under OPTIONS - MODS or with `--mod`.
-[docs/modding.md](docs/modding.md) is the reference; `mods-samples/` holds small examples.
-The HD pack **skynet-hd** (`skynet-hd.zip` on the Releases page; unzip into `mods/` or copy the zip there)
-is released separately under **CC BY-NC 4.0** (non-commercial, own credits).
+The build fetches its own pinned compiler (Zig), CMake and Ninja. Details,
+Android and tests: [docs/building.md](docs/building.md),
+[android/README.md](android/README.md).
 
 ## Licence
 
-MIT (see `LICENSE`) for the port's code, docs and sample mods. Third-party components:
-`THIRD-PARTY-NOTICES.txt`. `data/tables` holds values read from the original SKYNET.EXE v1.01,
-included for interoperability; `tools/SkyNet.Tables` rebuilds them from your own copy. The licence
-grants no rights to the original games or their data.
+The port's code: MIT, see [LICENSE](LICENSE).
+Third-party components: [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+RetroEng is free for non-commercial use under its own licence, shipped in
+each package's `licences/` folder; builds that contain it may be shared
+free of charge but not used commercially. The port grants no rights to the
+original games or their data.
 
-The engine, RetroEng, is not part of this repository: its `RetroEng.*` packages are binary-only
-under the RetroEng Non-Commercial Binary Licence (`LICENSE-RetroEng.txt` in each package). Builds
-that ship the engine may be shared free of charge but not used commercially (no sales, paid access
-or advertising) without the engine's copyright holder's written permission. SkyNET, Future Shock, Bethesda and The
-Terminator are trademarks of their owners.
+Unofficial fan project. Not affiliated with or endorsed by Bethesda Softworks,
+ZeniMax or the owners of The Terminator. SkyNET, Future Shock, Bethesda and
+The Terminator are trademarks of their owners.

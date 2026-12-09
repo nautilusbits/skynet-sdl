@@ -1,3 +1,5 @@
-data/tables/*.json text eol=lf
-native/sdl3/*.patch -text
-tests/RetroEng.Core.Tests/Data/** binary
+# The scripts run as they are checked out on any system.
+*.sh text eol=lf
+*.cmd text eol=crlf
+cmake/tools.lock text eol=lf
+android/gradlew text eol=lf

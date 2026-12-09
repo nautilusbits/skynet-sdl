@@ -1,0 +1,67 @@
+# Deathmatch: host, clients, bots, the dedicated server.
+add_library(skynet_net STATIC
+    ban_list.cpp
+    body_block.cpp
+    bot_aim.cpp
+    bot_arms.cpp
+    bot_avoids.cpp
+    bot_brain.cpp
+    bot_claims.cpp
+    bot_driver.cpp
+    bot_goals.cpp
+    bot_gun.cpp
+    bot_legs.cpp
+    bot_options.cpp
+    bot_path.cpp
+    bot_ride.cpp
+    bot_self.cpp
+    bot_senses.cpp
+    bot_shots.cpp
+    bot_traits.cpp
+    chase_camera.cpp
+    bot_travel.cpp
+    dm_arena.cpp
+    dm_avatar.cpp
+    dm_avatar_table.cpp
+    dm_bodies.cpp
+    dm_bots.cpp
+    dm_chat.cpp
+    dm_client.cpp
+    dm_commands.cpp
+    dm_dedicated.cpp
+    dm_dedicated_runner.cpp
+    dm_demo_view.cpp
+    dm_detector.cpp
+    dm_engines.cpp
+    dm_frame.cpp
+    dm_game.cpp
+    dm_game_start.cpp
+    dm_headless.cpp
+    dm_host.cpp
+    dm_item_layout.cpp
+    dm_items.cpp
+    dm_lan.cpp
+    dm_level.cpp
+    dm_level_blasts.cpp
+    dm_link.cpp
+    dm_nav.cpp
+    dm_nav_view.cpp
+    dm_net_lines.cpp
+    dm_protocol.cpp
+    dm_recording.cpp
+    dm_ride.cpp
+    dm_run_options.cpp
+    dm_screen.cpp
+    dm_server.cpp
+    dm_state.cpp
+    dm_text.cpp
+    master_addresses.cpp
+    motion_detector.cpp
+    net_demo.cpp
+    parked_vehicle_colliders.cpp
+    server_config.cpp
+)
+target_include_directories(skynet_net PUBLIC "${SKYNET_SOURCE_ROOT}")
+target_link_libraries(skynet_net
+    PUBLIC skynet_gameplay retroeng_net
+    PRIVATE recast detour skynet_warnings)

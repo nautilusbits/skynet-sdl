@@ -1,0 +1,26 @@
+// Top-level build file. The engine's native code is compiled by Gradle through
+// app/jni-adjacent CMake (externalNativeBuild points at ../CMakeLists.txt); SDL3
+// and Dear ImGui come from FetchContent, pinned in that file.
+buildscript {
+    repositories {
+        mavenCentral()
+        google()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.2'
+    }
+}
+
+allprojects {
+    repositories {
+        mavenCentral()
+        google()
+    }
+}
+
+// Everything Gradle makes is in out/android, apart from the sources.
+layout.buildDirectory = file('../out/android/root')
+
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
+}
