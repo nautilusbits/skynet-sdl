@@ -14,7 +14,7 @@
 namespace skynet::menu {
 
 /// SHADOWS, ANTI-ALIASING, LIGHTS, AMBIENT, AMBIENT OCCLUSION, GLOW, SURFACE
-/// RELIEF, PARTICLES and TEXTURE FILTER. They belong to the ENHANCED look:
+/// RELIEF, PARTICLES, TEXTURE FILTER and BLACK SKY. They belong to the ENHANCED look:
 /// under ORIGINAL they can be set ahead, greyed, with a line saying so.
 class EnhancedScreen final : public PanelScreen {
 public:
@@ -24,7 +24,7 @@ public:
 
     static constexpr LayoutSize panel_size = DisplayScreen::panel_size;
     static constexpr int row_top = DisplayScreen::row_top;
-    /// A pixel tighter than DISPLAY's: nine rows and the note fit above EXIT.
+    /// A pixel tighter than DISPLAY's: ten rows and the note fit above EXIT.
     static constexpr int row_pitch = DisplayScreen::row_pitch - 1;
     static constexpr retroeng::render::Rect exit_rect =
         DisplayScreen::exit_rect;
@@ -32,13 +32,13 @@ public:
     /// is long.
     static constexpr retroeng::render::Rect box_at{112, 0, 102, 10};
     static constexpr retroeng::render::Rect note_rect{
-        0, row_top + 9 * row_pitch - 1, exit_rect.x, 10};
+        0, row_top + 10 * row_pitch - 1, exit_rect.x, 10};
 
     struct Row {
         std::string_view id;
         std::string_view label;
     };
-    static constexpr std::array<Row, 9> rows{{
+    static constexpr std::array<Row, 10> rows{{
         {"shadows", "SHADOWS"},
         {"aa", "ANTI-ALIASING"},
         {"lights", "LIGHTS"},
@@ -48,6 +48,7 @@ public:
         {"relief", "SURFACE RELIEF"},
         {"particles", "PARTICLES"},
         {"filter", "TEXTURE FILTER"},
+        {"sky", "BLACK SKY"},
     }};
 
     EnhancedScreen();

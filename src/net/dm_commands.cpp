@@ -52,7 +52,8 @@ const std::vector<std::string>& DmCommands::refused() {
 const std::vector<std::string>& DmCommands::cheats() {
     static const std::vector<std::string> names{
         "tp",     "god",   "noclip",  "give",     "arnold", "superuzi",
-        "slugs",  "surgery", "health", "armor",   "weapon", "killall"};
+        "slugs",  "surgery", "health", "armor",   "weapon", "killall",
+        "hurt",   "enemies"};
     return names;
 }
 

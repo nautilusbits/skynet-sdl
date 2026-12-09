@@ -247,6 +247,7 @@ void test_settings_defaults() {
     CHECK(near(1.0f, s.ambient_scale()));
     CHECK(s.ambient_occlusion);
     CHECK(s.glow);
+    CHECK(!s.black_sky);
     CHECK(s.relief == skynet::ReliefLevel::Low);
     CHECK(s.particles == skynet::ParticleLevel::High);
     CHECK(s.player_name.empty());
@@ -326,6 +327,7 @@ void test_settings_round_trip() {
     s.ambient = 150;
     s.ambient_occlusion = false;
     s.glow = false;
+    s.black_sky = true;
     s.relief = skynet::ReliefLevel::High;
     s.particles = skynet::ParticleLevel::Low;
     s.player_name = "Kyle";
@@ -432,6 +434,7 @@ void test_settings_round_trip() {
     CHECK_EQ(s.ambient, loaded.ambient);
     CHECK_EQ(s.ambient_occlusion, loaded.ambient_occlusion);
     CHECK_EQ(s.glow, loaded.glow);
+    CHECK_EQ(s.black_sky, loaded.black_sky);
     CHECK(loaded.relief == s.relief);
     CHECK(loaded.particles == s.particles);
     CHECK_EQ(s.player_name, loaded.player_name);
@@ -817,6 +820,12 @@ void test_view_styles() {
     CHECK(!ViewStyles::colour_from("blue").has_value());
     CHECK_EQ(ViewStyles::words().size(), std::size_t{3});
     CHECK_EQ(ViewStyles::colour_words().size(), std::size_t{3});
+
+    // POINT CLOUD is gone: the help names only the renderers left.
+    const std::string help = ViewStyles::renderer_help;
+    CHECK(help.find("point") == std::string::npos);
+    CHECK(help.find("ASCII") != std::string::npos);
+    CHECK(help.find("engraving") != std::string::npos);
 
     const auto ascii = ViewStyles::ascii(AsciiColour::Amber);
     CHECK(ascii.colour == AsciiColour::Amber);

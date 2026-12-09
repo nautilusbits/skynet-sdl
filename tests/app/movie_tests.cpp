@@ -307,6 +307,74 @@ void test_two_quick_stops_keep_both_sounds() {
     CHECK(!sounds[1].expired());
 }
 
+// #88: a voice reads its slot's last sound's position until the mixer takes
+// its start; a level's ended sound must not move the pictures on (they
+// waited, frozen, for the sound to catch up).
+void test_stale_slot_time_is_ignored() {
+    MovieActions actions;
+    MenuSettings settings;
+    MenuSystem menu(actions, settings);
+    menu.open_title();
+
+    // One voice: the movie takes the slot a level's 1 s sound ended in.
+    retroeng::audio::Mixer mixer(44100, 1);
+    mixer.play(std::make_shared<const retroeng::audio::Sound>(
+        std::vector<float>(11025, 1.0f), 1, 11025,
+        retroeng::audio::Looping::Once));
+    for (int i = 0; i < 100; ++i) {
+        any_sound(mixer);
+    }
+
+    auto vid = make_movie(40, Sounding::Loud);
+    const VidFile* shown = vid.get();
+    menu.push(new MovieScreen(std::move(vid), &mixer, nullptr));
+    menu.update(MenuInput{}, frame, 0.0f);
+    menu.update(MenuInput{}, frame, 0.016f);
+    CHECK_EQ(0, shown->frame());
+    menu.open_title();
+}
+
+// #88: BRIEFING clicked again and again. A restart starts before the mixer
+// took the last stop, so it lands in the slot of a movie stopped earlier;
+// each one still starts on its first picture and moves on with its sound.
+void test_restarts_keep_moving() {
+    MovieActions actions;
+    MenuSettings settings;
+    MenuSystem menu(actions, settings);
+    menu.open_title();
+    retroeng::audio::Mixer mixer;
+    constexpr int restarts = 6;
+    // ~0.1 s of mixing a step, a second in all.
+    constexpr int blocks_a_step = 9;
+    constexpr int steps = 10;
+    constexpr float step_seconds = 0.1f;
+    for (int round = 0; round < restarts; ++round) {
+        auto vid = make_movie(40);
+        const VidFile* shown = vid.get();
+        auto* screen = new MovieScreen(std::move(vid), &mixer, nullptr);
+        screen->soundtrack = std::make_shared<const retroeng::audio::Sound>(
+            std::vector<float>(3 * 11025, 0.5f), 1, 11025,
+            retroeng::audio::Looping::Once);
+        menu.push(screen);
+        menu.update(MenuInput{}, frame, 0.0f);
+        menu.update(MenuInput{}, frame, 0.016f);
+        CHECK_EQ(0, shown->frame());
+
+        for (int s = 0; s < steps; ++s) {
+            for (int b = 0; b < blocks_a_step; ++b) {
+                any_sound(mixer);
+            }
+            menu.update(MenuInput{}, frame, step_seconds);
+        }
+        CHECK_EQ(1, shown->frame());
+
+        // A click skips it; the stop reaches the mixer after the restart.
+        MenuInput click;
+        click.click = true;
+        menu.update(click, frame, 0.0f);
+    }
+}
+
 void test_rows_name_their_movies() {
     using skynet::missions::MissionTable;
     const std::vector<std::string> briefings{"SEQ10", "SEQ20", "SEQ30",
@@ -425,6 +493,14 @@ TEST_CASE("movie: test sound starts on the first frame") {
 
 TEST_CASE("movie: test two quick stops keep both sounds") {
     test_two_quick_stops_keep_both_sounds();
+}
+
+TEST_CASE("movie: test stale slot time is ignored") {
+    test_stale_slot_time_is_ignored();
+}
+
+TEST_CASE("movie: test restarts keep moving") {
+    test_restarts_keep_moving();
 }
 
 TEST_CASE("movie: test rows name their movies") {

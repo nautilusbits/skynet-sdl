@@ -195,7 +195,8 @@ void AppHost::apply_look(const MenuSettings& settings, LookScope scope) {
 void AppHost::apply_map_look(
     const MenuSettings& settings,
     const std::optional<retroeng::render::Lighting>& lighting) {
-    level_->apply(settings.look);
+    level_->apply(settings.look,
+                  settings.black_sky ? SkyFill::Black : SkyFill::Dos);
     if (lighting) {
         log_look(settings, *lighting);
     }

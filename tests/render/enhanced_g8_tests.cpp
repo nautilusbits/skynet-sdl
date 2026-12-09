@@ -108,8 +108,14 @@ void test_texture_filter_steps() {
     CHECK((!log.applied.empty() &&
            log.applied.back().texture_filtering == TextureFiltering::Anisotropic8));
 
-    // Nine rows and the note above EXIT.
-    CHECK_EQ(std::size_t{9}, EnhancedScreen::rows.size());
+    // BLACK SKY (#83): off by default, one press turns it on.
+    CHECK_EQ(std::string("OFF"), screen->value("sky"));
+    step(menu, "sky");
+    CHECK(settings.black_sky);
+    CHECK_EQ(std::string("ON"), screen->value("sky"));
+
+    // Ten rows and the note above EXIT.
+    CHECK_EQ(std::size_t{10}, EnhancedScreen::rows.size());
     CHECK(EnhancedScreen::note_rect.bottom() <= EnhancedScreen::exit_rect.y);
     CHECK(EnhancedScreen::row_rect(
               static_cast<int>(EnhancedScreen::rows.size()) - 1)

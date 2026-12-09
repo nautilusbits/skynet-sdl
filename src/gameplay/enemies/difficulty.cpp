@@ -7,6 +7,7 @@
 #include <string>
 
 #include "retroeng/core/virtual_file_system.h"
+#include "core/number_text.h"
 #include "data/game_tables.h"
 #include "data/table_schemas.h"
 
@@ -20,7 +21,7 @@ double exact(float value) {
     char buffer[64];
     const auto written = std::to_chars(buffer, buffer + sizeof(buffer), value);
     double out = 0.0;
-    std::from_chars(buffer, written.ptr, out);
+    parse_double(buffer, written.ptr, out);
     return out;
 }
 

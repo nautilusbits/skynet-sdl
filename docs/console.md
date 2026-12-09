@@ -177,9 +177,9 @@ In a network deathmatch (hosted, joined, or a network demo):
 - `map`, `mission`, `restart`, `nextlevel`, `win`, `save` and `load` are
   refused.
 - The cheats `tp`, `god`, `noclip`, `give`, `arnold`, `superuzi`, `slugs`,
-  `surgery`, `health`, `armor`, `weapon` and `killall` (with their aliases)
-  work only when the host allowed cheats (`--cheats`, or CHEATS on the host
-  screen).
+  `surgery`, `health`, `armor`, `weapon`, `killall`, `hurt` and `enemies`
+  (with their aliases) work only when the host allowed cheats (`--cheats`,
+  or CHEATS on the host screen).
 - The other commands work as in single player.
 
 These commands exist only during a deathmatch:

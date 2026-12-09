@@ -5,6 +5,26 @@ takes it from there). The C++ port counts 1.9.x until the final release:
 each batch raises the patch number (1.9.1, 1.9.2, … 1.9.10, …). 2.0.0 is
 the first C++ release on GitHub. The C# history is on branch `csharp`.
 
+## 2.0.1
+
+Fixes
+- Briefing videos no longer freeze their picture while the sound plays,
+  e.g. after restarting one with BRIEFING several times (#88).
+- Map objects whose data carries contact damage hurt the soldier, as in
+  DOS: the level 8 rotors (#93), electric fences, some consoles.
+- MAP.251 (no start marker) starts at its doorway, not on the roof.
+- Deathmatch without cheats refuses `hurt` and `enemies` too.
+- `whoami` prints the pilot name; a `--map`/`--mission` run is "Noname".
+
+New
+- ENHANCED OPTIONS: BLACK SKY gives both games a black night sky (#83).
+- macOS builds (arm64 and x64) from GitHub Actions.
+
+Docs and help
+- `--help` links to docs/command-line.md and docs/console.md;
+  `skynet-master --help` lists its options; the renderer help no longer
+  mentions POINT CLOUD.
+
 ## 2.0.0
 
 The first C++ release. The C# port ends at 1.8.0 (branch `csharp`); this

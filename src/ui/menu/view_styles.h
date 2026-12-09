@@ -38,6 +38,11 @@ public:
     /// be solid ink.
     static constexpr float engraving_brightness = 0.25f;
 
+    /// The console's `renderer` help.
+    static constexpr const char* renderer_help =
+        "DISPLAY's RENDERER: the world as is, as ASCII glyphs or as an "
+        "engraving (no argument: the next); the ASCII colour";
+
     /// The console's and `--renderer`'s words.
     static const std::vector<std::string>& words();
     static const std::vector<std::string>& colour_words();

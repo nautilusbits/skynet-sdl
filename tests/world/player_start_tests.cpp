@@ -290,6 +290,31 @@ void find_marker_set_test() {
     CHECK(near_vec(missing.feet, plain.feet));
 }
 
+/// No marker 0 (MAP.251): the map's first spawn set, where its doorways bring
+/// him in, not the air over its middle (he landed on the roof). Markers 2
+/// (robot) and 6 (music) and the border boxes 30-39 are no sets.
+void find_first_set_test() {
+    const Bytes bytes = build_map({
+        sprite(900, -16, 0, marker_sprite(2)),
+        sprite(800, -16, 0, marker_sprite(6)),
+        sprite(700, -16, 0, marker_sprite(30)),
+        sprite(0, -16, 0, marker_sprite(12)),
+        sprite(100, -16, 0, marker_sprite(13)),
+        sprite(50, -16, 50, marker_sprite(14)),
+        mesh(500, 0, 0),
+    });
+    const auto map = parse_map(bytes);
+    CHECK(map.has_value());
+    if (!map) {
+        return;
+    }
+
+    const PlayerStartPosition start = PlayerStart::find(*map, nullptr);
+    CHECK(start.found);
+    CHECK(near_vec(Vec3{0.0f, 0.0f, 0.0f}, start.feet));
+    CHECK(near(-1.5707964f, start.yaw, 1e-4f));
+}
+
 // ---- clear ---------------------------------------------------------------
 
 void clear_test() {
@@ -362,6 +387,10 @@ TEST_CASE("player_start: find fallback test") {
 
 TEST_CASE("player_start: find marker set test") {
     find_marker_set_test();
+}
+
+TEST_CASE("player_start: find first set test") {
+    find_first_set_test();
 }
 
 TEST_CASE("player_start: clear test") {

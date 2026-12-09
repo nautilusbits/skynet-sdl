@@ -261,6 +261,10 @@ struct MenuSettings {
     /// textures.
     TextureFiltering texture_filtering = TextureFiltering::Anisotropic16;
 
+    /// ENHANCED OPTIONS' BLACK SKY: the night's fill and haze black (Future
+    /// Shock's) in place of SkyNET's blue, in both games (#83).
+    bool black_sky = false;
+
     /// How a frame below 100 % render scale is stretched: the original look's
     /// pixels stay sharp.
     ScaleFilter scale_filter() const {

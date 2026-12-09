@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/number_text.h"
+
 namespace skynet::editor {
 namespace {
 
@@ -62,8 +64,7 @@ double json_float(float value) {
     }
 
     double parsed = 0.0;
-    const auto read = std::from_chars(buffer, written.ptr, parsed);
-    if (read.ec != std::errc() || read.ptr != written.ptr) {
+    if (!parse_double(buffer, written.ptr, parsed)) {
         throw std::invalid_argument("cannot write a JSON number");
     }
     return parsed;

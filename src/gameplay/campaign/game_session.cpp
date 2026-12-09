@@ -293,6 +293,7 @@ void GameSession::tick(const retroeng::TickInput& input,
         const auto player_zone = Prof::zone(GameZones::player);
         player_.step(keys ? input : retroeng::TickInput{}, dt, actions);
         hazards_.robot_contact(clock_, dt);
+        hazards_.object_contact(map_file(), clock_, dt);
         sounds_.walk(player_, dt);
         if (moved) {
             moved(moved_from);

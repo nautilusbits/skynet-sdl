@@ -28,6 +28,7 @@
 #include "gameplay/campaign/game_session.h"
 #include "gameplay/campaign/hit_flash.h"
 #include "gameplay/campaign/mission_grants.h"
+#include "gameplay/campaign/pilot.h"
 #include "gameplay/campaign/radiation.h"
 #include "gameplay/campaign/save_game.h"
 #include "gameplay/campaign/win_movie_slot.h"
@@ -739,6 +740,20 @@ void session_tests(GameData& data) {
         CHECK(session.hit_flash().active());
     }
 
+    // whoami before any NEW GAME dialog (--map, --mission): the default
+    // pilot's name, as DOS's start-up pair, never an empty one.
+    {
+        GameSession session(data);
+        retroeng::commands::CommandRegistry registry;
+        skynet::campaign::SessionCommands::register_commands(
+            registry, [&session]() -> GameSession& { return session; });
+        const std::string name =
+            Pilot::defaults(session.texts().strings()).name;
+        REQUIRE(!name.empty());
+        CHECK(registry.run("whoami") ==
+              (std::vector<std::string>{"You are " + name + "."}));
+    }
+
     // A save from a started mission reads back equal (v11).
     {
         GameSession session(data);
@@ -834,6 +849,32 @@ void robot_contact_tests(GameData& data) {
         run_keys(session, 1.0f, 0);
         CHECK(session.soldier().health == Soldier::max_health);
     }
+}
+
+// Issue #93. A map object hurts by its link record's +3 word too
+// (0x12b7f1 -> 0x122d2f): the spinning rotor 28502 at 0x271a on MAP.285
+// carries 1, a point a DOS frame to a soldier whose move meets it.
+void rotor_contact_test(GameData& data) {
+    constexpr int rotor = 0x271a;
+    GameSession session(data);
+    session.start_at(285);
+    hold_fire(session);
+    const skynet::formats::MapFile* map = session.map_file();
+    REQUIRE(map != nullptr);
+    const skynet::formats::MapEntity* e = map->try_get_entity_at(rotor);
+    REQUIRE(e != nullptr);
+    REQUIRE(e->link.has_value());
+    CHECK_EQ(1, e->link->unknown3);
+
+    // On the floor under the hub, 150 south of it, walking north into it.
+    const retroeng::Vec3 hub{static_cast<float>(e->x),
+                             static_cast<float>(-e->y),
+                             static_cast<float>(-e->z)};
+    session.player().spawn(hub + retroeng::Vec3{0.0f, -80.0f, 150.0f}, 0.0f);
+    run_keys(session, 2.0f, forward_key());
+    const float lost = Soldier::max_health - session.soldier().health;
+    CHECK(lost > 0.0f);
+    CHECK(lost <= 2.0f * 35.0f);
 }
 
 /// The issue's case: a flencer hangs in front of the soldier (it stops dw6 =
@@ -973,6 +1014,7 @@ TEST_CASE("session_dos: more") {
     if (const std::unique_ptr<GameData> data = sky_net_data()) {
         session_tests(*data);
         robot_contact_tests(*data);
+        rotor_contact_test(*data);
     }
     if (const std::unique_ptr<GameData> data = shock_data()) {
         shock_tests(*data);

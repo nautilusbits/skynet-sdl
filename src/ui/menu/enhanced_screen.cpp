@@ -91,6 +91,7 @@ void EnhancedScreen::opened() {
         s.texture_filtering =
             EnhancedOptions::step_filter(s.texture_filtering, step);
     });
+    add_row(9, [&s](int) { s.black_sky = !s.black_sky; });
 
     MenuItem& exit = add(MenuItem("exit", at(exit_rect)));
     exit.lit = lit(std::string(MenuLayout::options_lit),
@@ -147,6 +148,9 @@ std::string EnhancedScreen::value(std::string_view id) const {
     }
     if (id == "filter") {
         return EnhancedOptions::name(s.texture_filtering);
+    }
+    if (id == "sky") {
+        return s.black_sky ? "ON" : "OFF";
     }
     return {};
 }

@@ -397,9 +397,15 @@ std::int64_t DataVersions::write_ticks(const std::string& path) {
     if (stat(path.c_str(), &info) != 0) {
         return -1;
     }
+    // Apple names the modification time st_mtimespec, the rest st_mtim.
+#ifdef __APPLE__
+    const timespec& written = info.st_mtimespec;
+#else
+    const timespec& written = info.st_mtim;
+#endif
     return unix_epoch_ticks +
-           static_cast<std::int64_t>(info.st_mtim.tv_sec) * ticks_per_second +
-           static_cast<std::int64_t>(info.st_mtim.tv_nsec) / ns_per_tick;
+           static_cast<std::int64_t>(written.tv_sec) * ticks_per_second +
+           static_cast<std::int64_t>(written.tv_nsec) / ns_per_tick;
 #endif
 }
 

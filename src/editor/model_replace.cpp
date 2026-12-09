@@ -20,6 +20,7 @@
 #include "retroeng/core/json.h"
 #include "retroeng/editor/undo_stack.h"
 #include "editor/table_grid.h"
+#include "core/number_text.h"
 #include "assets/mods/robot_replacement.h"
 
 namespace skynet::editor {
@@ -154,8 +155,7 @@ double shortest_float(float value) {
     const auto written = std::to_chars(buffer, buffer + sizeof(buffer), value);
     if (written.ec == std::errc()) {
         double shortest = 0.0;
-        const auto read = std::from_chars(buffer, written.ptr, shortest);
-        if (read.ec == std::errc() && read.ptr == written.ptr) {
+        if (parse_double(buffer, written.ptr, shortest)) {
             return shortest;
         }
     }

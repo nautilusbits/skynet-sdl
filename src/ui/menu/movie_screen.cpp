@@ -28,7 +28,11 @@ void MovieClock::advance(double wall, std::optional<double> audio) {
         return;
     }
 
-    if (*audio != audio_) {
+    // Until the mixer takes a voice's start it reports the position its slot's
+    // last sound stopped at (#88: a level's sound, a skipped movie's): a leap
+    // past the wall time is that, not the movie's, and is not followed.
+    const bool leap = *audio > now_ + wall + stall_seconds;
+    if (*audio != audio_ && !leap) {
         audio_ = *audio;
         stalled_ = 0.0;
         now_ = *audio;

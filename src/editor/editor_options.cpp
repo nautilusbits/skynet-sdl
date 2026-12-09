@@ -158,11 +158,11 @@ std::string EditorOptions::help() {
         "                              and the whole window saved as "
         "<dir>\\frame_000000.bmp, ...; --capture-fps N\n"
         "                              (default 60), --capture-frames N quits "
-        "after N frames (as --frames). docs/video.md\n"
+        "after N frames (as --frames)\n"
         "  --script <file|steps>       a scripted take: steps run a frame at a "
         "time, wait N between them (a file's lines,\n"
         "                              else ';' between steps): commands, cam, "
-        "tool, mouse, key, preview... docs/video.md\n"
+        "tool, mouse, key, preview...\n"
         "  --click x,y                 a left click at that pixel of the view "
         "(the Viewport window's picture,\n"
         "                              from its top-left) once the camera is "
@@ -247,7 +247,8 @@ std::string EditorOptions::help() {
         "splash's last frame saved there\n"
         "  --imgui-demo                ImGui's demo window too\n"
         "  --console-log               the log on stdout too\n"
-        "  --help                      this text\n"
+        "  --help                      this text (docs/command-line.md "
+        "\"SkyNetEdit\")\n"
         "\n"
         "Keys (Help > Keys, F1):\n" +
         editor_keys::text() + "\n";

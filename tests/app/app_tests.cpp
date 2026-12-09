@@ -5,8 +5,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
+#include <regex>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -19,6 +22,7 @@
 #include "app/frame_snapshot.h"
 #include "app/dev_overlay.h"
 #include "app/options.h"
+#include "editor/editor_options.h"
 #include "formats/game_data.h"
 #include "formats/palette.h"
 #include "settings/menu_settings.h"
@@ -65,6 +69,35 @@ void overlay_profiler_test() {
         CHECK(retroeng::Prof::backend() != nullptr);
     }
     CHECK(retroeng::Prof::backend() == nullptr);
+}
+
+/// Every "docs/NAME.md" a --help names is a doc of the checkout, and the
+/// section quoted after it ("docs/command-line.md \"Dedicated server\"") one
+/// of its headings.
+void help_links_test() {
+    const std::filesystem::path docs =
+        std::filesystem::path(SKYNET_TEST_SOURCE).parent_path() / "docs";
+    const std::regex link(R"re(docs/([\w./-]+\.md)(?: "([^"]+)")?)re");
+
+    for (const std::string& help :
+         {std::string(Options::help()),
+          skynet::editor::EditorOptions::help()}) {
+        for (auto it = std::sregex_iterator(help.begin(), help.end(), link);
+             it != std::sregex_iterator(); ++it) {
+            const std::filesystem::path doc = docs / (*it)[1].str();
+            INFO("help names " << (*it)[0].str());
+            CHECK(std::filesystem::is_regular_file(doc));
+            if (!(*it)[2].matched || !std::filesystem::is_regular_file(doc)) {
+                continue;
+            }
+
+            std::ifstream in(doc);
+            std::stringstream text;
+            text << in.rdbuf();
+            const std::regex heading("(^|\n)#+ " + (*it)[2].str() + "\r?\n");
+            CHECK(std::regex_search(text.str(), heading));
+        }
+    }
 }
 
 void options_test() {
@@ -513,6 +546,10 @@ TEST_SUITE("app") {
 
 TEST_CASE("app: options test") {
     options_test();
+}
+
+TEST_CASE("app: help links test") {
+    help_links_test();
 }
 
 TEST_CASE("app: overlay profiler test") {

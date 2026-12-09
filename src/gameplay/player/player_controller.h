@@ -160,6 +160,8 @@ public:
     int wall_owner() const noexcept { return wall_owner_; }
     /// How many slide steps of the last move stopped on `owner`'s faces.
     int hits(int owner) const;
+    /// The owner of every slide step of the last move that stopped on a face.
+    const std::vector<int>& hit_owners() const noexcept { return hit_owners_; }
 
     bool noclip = false;
     /// The deathmatch class's pace under the host's CLASSES (BALANCED's

@@ -721,6 +721,14 @@ void test_master_command_line() {
 
     MasterOptions help;
     CHECK(MasterOptions::parse({"--help"}, help, error) == OptionsVerdict::Help);
+    // --help lists every option on a line of its own, with what it does.
+    const std::string text = MasterOptions::help;
+    for (const char* option :
+         {"\n  --config ", "\n  --port ", "\n  --bind ", "\n  --quit-after ",
+          "\n  --help "}) {
+        INFO(option);
+        CHECK(text.find(option) != std::string::npos);
+    }
     for (const std::vector<std::string>& bad :
          {std::vector<std::string>{"--port", "65536"},
           std::vector<std::string>{"--port", "-1"},

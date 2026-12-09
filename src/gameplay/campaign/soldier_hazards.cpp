@@ -136,6 +136,31 @@ void SoldierHazards::robot_contact(float clock, float dt) {
     }
 }
 
+void SoldierHazards::object_contact(const formats::MapFile* map, float clock,
+                                    float dt) {
+    // Each probe that meets a variant-1 record charges the word at its link
+    // record +3, a DOS frame, through the armour (0x12b7f1 -> 0x122d2f). The
+    // spinning rotors of MAP.285 carry 1, so standing in one hurts (#93).
+    if (map == nullptr || player_.noclip || player_.mover != nullptr) {
+        return;
+    }
+
+    int points = 0;
+    for (const int owner : player_.hit_owners()) {
+        const formats::MapEntity* e =
+            owner >= 0 ? map->try_get_entity_at(owner) : nullptr;
+        if (e == nullptr || e->variant() != formats::MapEntityVariant::Mesh ||
+            !e->link.has_value()) {
+            continue;
+        }
+        points += e->link->unknown3;
+    }
+
+    if (points > 0) {
+        soldier_.hurt(dos_frames(clock, dt) * static_cast<float>(points));
+    }
+}
+
 void SoldierHazards::fall() {
     if (player_.fall_damage > 0.0f) {
         soldier_.hurt(player_.fall_damage);

@@ -552,7 +552,9 @@ private:
     MapStates maps_;
 
     StatSheet briefing_stats_;
-    Pilot pilot_ = Pilot::none();
+    // DOS's start-up pair until NEW GAME's dialog or a save names him: a
+    // --map / --mission run's whoami and #N read "Noname", not "".
+    Pilot pilot_ = Pilot::defaults(texts_.strings());
     bool deathmatch_ = false;
     std::optional<missions::Mission> mission_;
     std::shared_ptr<const formats::Briefing> briefing_;

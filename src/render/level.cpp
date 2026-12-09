@@ -359,13 +359,21 @@ void Level::set_floors(retroeng::physics::CollisionWorld* world) {
     sprite_feet_.clear();
 }
 
-void Level::apply(Look look) {
+void Level::apply(Look look, SkyFill fill) {
     enhanced_ = look == Look::Enhanced && renderer_->lighting().has_value();
     renderer_->set_shade_table(haze_table_);
+
+    // BLACK SKY (#83): the clear and the haze black, the stars and moon
+    // still drawn over them; ORIGINAL keeps the palette's.
+    const bool black = enhanced_ && fill == SkyFill::Black;
+    const Vec4 black_fill{0.0f, 0.0f, 0.0f, 1.0f};
+    sky_colour_ = black ? black_fill : dos_sky_colour_;
+    const Vec4 haze = black ? black_fill : haze_colour_;
+
     std::optional<Fog> cue = cue_of(
         outdoor_ && !haze_table_.is_none(), cue_start(), far(),
         outdoor_ ? std::nullopt : far_override,
-        enhanced_ ? haze_colour_ : Vec4{0.0f, 0.0f, 0.0f, 0.0f});
+        enhanced_ ? haze : Vec4{0.0f, 0.0f, 0.0f, 0.0f});
     // ENHANCED's own curve (dusk: haze only far); ORIGINAL stays linear.
     if (cue && enhanced_) {
         cue->exponent = enhanced::LookLighting::cue_exponent(
@@ -526,7 +534,8 @@ Level::Level(retroeng::render::Renderer& renderer, const GameData& data,
             formats::ByteSpan{rgba.data(), rgba.size()});
     fire_mask_palette_ =
         renderer.create_palette(fire_mask.data(), fire_mask.size());
-    sky_colour_ = clear_colour(*palette_data);
+    dos_sky_colour_ = clear_colour(*palette_data);
+    sky_colour_ = dos_sky_colour_;
     haze_colour_ = enhanced::LookLighting::haze_colour(*palette_data);
     const std::optional<HazeTable> haze = data.load_haze();
     if (haze) {

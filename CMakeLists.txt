@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 # The version is the C# game's this port matches (its Directory.Build.props
 # <Version>), so a C++ build and a C# one of the same behaviour say the same.
-project(SkyNetCpp VERSION 2.0.0 LANGUAGES C CXX)
+project(SkyNetCpp VERSION 2.0.1 LANGUAGES C CXX)
 
 # The C++ port of SkyNET, on the C++ RetroEng port, built together with the
 # engine's sources (cmake/engine.cmake). How to build: docs/building.md. The

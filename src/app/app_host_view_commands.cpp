@@ -171,8 +171,7 @@ void AppHost::register_style_commands() {
             }
             return "renderer " + name + ", ascii " + colour + " (this run)";
         },
-        "DISPLAY's RENDERER: the world as is, as ASCII glyphs, as a point "
-        "cloud or as an engraving (no argument: the next); the ASCII colour");
+        ViewStyles::renderer_help);
 }
 
 }  // namespace skynet::app

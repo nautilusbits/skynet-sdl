@@ -34,6 +34,7 @@ public:
     static constexpr float ground_lift = 4.0f;
 
     /// The map's own start: marker 0, facing marker 1, lifted out of `wld`.
+    /// Without marker 0, the lowest spawn set from 10 (MAP.251).
     static PlayerStartPosition find(const formats::MapFile& map,
                                     const formats::WldTerrain* wld);
 

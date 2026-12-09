@@ -27,6 +27,21 @@ struct MasterOptions {
         "skynet-master [--config master.json] [--port N] [--bind IP] "
         "[--quit-after S]";
 
+    /// The --help text: the usage and each option.
+    static constexpr const char* help =
+        "skynet-master [--config master.json] [--port N] [--bind IP] "
+        "[--quit-after S]\n"
+        "\n"
+        "  --config FILE      the settings file (master.json; else defaults)\n"
+        "  --port N           the port (0-65535; over master.json's)\n"
+        "  --bind IP          serves on this address only (over "
+        "master.json's)\n"
+        "  --quit-after S     stops after S seconds (0: never)\n"
+        "  --help             this text\n"
+        "\n"
+        "Each option takes \"--key value\" or \"--key=value\". Commands on "
+        "stdin: status, list, quit.";
+
     std::optional<std::string> config;
     /// Overrides master.json's port.
     std::optional<int> port;

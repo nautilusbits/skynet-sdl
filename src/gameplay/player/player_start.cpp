@@ -44,6 +44,32 @@ constexpr float ground_reach = 4096.0f;
 constexpr std::array<float, 7> k_rings{0.0f, 50.0f, 100.0f, 200.0f,
                                        320.0f, 460.0f, 640.0f};
 
+/// The spawn sets a map without marker 0 may start at: 10-99 (below 10 sit
+/// the start, robot, radiation, music and compass markers), less the border
+/// boxes 30-39.
+constexpr int first_spawn_set = 10;
+constexpr int last_spawn_set = 99;
+constexpr int border_first = 30;
+constexpr int border_last = 39;
+
+/// The lowest spawn set the map holds, nullopt when none.
+std::optional<int> first_set(const MapFile& map) {
+    std::optional<int> best;
+    for (const MapEntity& entity : map.entities()) {
+        const int type = entity.marker_type;
+        if (entity.variant() != MapEntityVariant::Sprite ||
+            !entity.is_marker() || type < first_spawn_set ||
+            type > last_spawn_set ||
+            (type >= border_first && type <= border_last)) {
+            continue;
+        }
+        if (!best || type < *best) {
+            best = type;
+        }
+    }
+    return best;
+}
+
 /// A marker's feet: the map's floor level plus 0x10, in the level's axes.
 Vec3 marker_feet(const MapEntity& entity) {
     return Vec3{static_cast<float>(entity.x),
@@ -143,6 +169,13 @@ PlayerStartPosition PlayerStart::find(const MapFile& map,
                         -static_cast<float>(entity.z)};
             ++meshes;
         }
+    }
+
+    // No marker 0 (MAP.251): where a doorway brings him in. DOS never
+    // starts such a map; `map 251` stood him on the roof over its middle.
+    const std::optional<int> set = start ? std::nullopt : first_set(map);
+    if (set) {
+        return find(map, wld, *set);
     }
 
     if (!start) {

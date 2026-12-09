@@ -965,15 +965,12 @@ void every_arrival_is_inside() {
             continue;
         }
 
-        // Each map's own start. A map without a start marker (MAP.251) has
-        // only the port's fallback over its middle, which DOS never uses:
-        // its exits bring him in.
+        // Each map's own start, MAP.251's too: it has no start marker, yet
+        // `map 251` must not stand him on the roof.
         for (const retroeng::WorldInstance& instance :
              file->world().instances()) {
             if (!session.enter_instance(instance.id, 0) ||
-                !on_foot(session, *data, mission) ||
-                !skynet::PlayerStart::find(*session.map_file(), session.wld())
-                     .found) {
+                !on_foot(session, *data, mission)) {
                 continue;
             }
             ++arrivals;

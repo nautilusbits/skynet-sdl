@@ -759,6 +759,7 @@ MenuSettings SettingsStore::load(const std::string& path) {
         s.ambient_occlusion =
             read_bool(root, "ambientOcclusion", s.ambient_occlusion);
         s.glow = read_bool(root, "glow", s.glow);
+        s.black_sky = read_bool(root, "blackSky", s.black_sky);
         // Before the levels: an on / off "surfaceRelief" (on: MEDIUM, the
         // strength it had then).
         if (member(root, "relief") != nullptr) {
@@ -951,6 +952,7 @@ std::string SettingsStore::serialize(const MenuSettings& s) {
     w.write_number("ambient", s.ambient);
     w.write_boolean("ambientOcclusion", s.ambient_occlusion);
     w.write_boolean("glow", s.glow);
+    w.write_boolean("blackSky", s.black_sky);
     w.write_string("relief", write_enum(s.relief, k_relief));
     w.write_string("particles", write_enum(s.particles, k_particles));
     w.write_string("textureFiltering",

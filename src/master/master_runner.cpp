@@ -161,7 +161,7 @@ ExitCode body(const std::vector<std::string>& args, const std::string& version,
     std::string error;
     const OptionsVerdict verdict = MasterOptions::parse(args, o, error);
     if (verdict == OptionsVerdict::Help) {
-        std::printf("%s\n", MasterOptions::usage);
+        std::printf("%s\n", MasterOptions::help);
         std::fflush(stdout);
         return ExitCode::Stopped;
     }

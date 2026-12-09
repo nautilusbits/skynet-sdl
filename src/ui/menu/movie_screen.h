@@ -34,7 +34,8 @@ namespace skynet::menu {
 /// A movie's time in seconds: the sound's position while it moves, the wall
 /// clock when there is none (a silent movie, the voice ended or refused) or
 /// it stalls (no device mixing) for stall_seconds. Before the voice's first
-/// block it holds at 0.
+/// block it holds at 0; a position further ahead than the wall time allows
+/// (a reused slot's last sound's) is ignored.
 class MovieClock {
 public:
     /// How long a voice may report one position before the wall clock takes

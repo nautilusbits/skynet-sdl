@@ -94,6 +94,10 @@ using retroeng::render::Material;
 using retroeng::render::MeshHandle;
 using retroeng::render::TextureHandle;
 
+/// The night's fill behind the sky in the enhanced look: the palette's
+/// (SkyNET's blue) or black (Future Shock's, ENHANCED OPTIONS' BLACK SKY).
+enum class SkyFill { Dos, Black };
+
 /// What a Level draw reads of the simulation, copied by Level::capture() so a
 /// frame can be drawn on another thread while the next tick runs.
 class LevelFrame {
@@ -365,8 +369,9 @@ public:
     /// The renderer's scene state for this level: the HAZE.000 table and,
     /// outdoors, the depth cue from the cue start to the far clip (row 63 down
     /// to row 0) with nothing beyond. The original look; the enhanced look
-    /// (with the renderer's lighting on) draws the mods' replacement models.
-    void apply(Look look = Look::Original);
+    /// (with the renderer's lighting on) draws the mods' replacement models;
+    /// `fill` Black turns its sky and depth cue black.
+    void apply(Look look = Look::Original, SkyFill fill = SkyFill::Dos);
 
     /// Copies what the simulation moves (`in`: poses, hidden sprites, the
     /// water, the clock) into `frame`, for a draw on another thread; the
@@ -557,6 +562,8 @@ private:
     TextureHandle haze_table_;
     TextureHandle water_table_;
     Vec4 sky_colour_;
+    /// The palette's night fill (sky_colour_ unless BLACK SKY).
+    Vec4 dos_sky_colour_;
 
     std::optional<ModelMesh> world_;
     std::optional<ModelMesh> sky_;

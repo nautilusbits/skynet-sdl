@@ -239,7 +239,7 @@ Usage: SkyNet [arguments]
    --pick-data         asks for the SkyNET folder again and remembers the new one
    --mod <name>[,name] mods beside the exe, in load order (later wins): mods/<name>/tables/<table>.json
                        replaces a shipped table; textures/ and models/ (folder or <name>.zip) change
-                       the ENHANCED look (docs/modding.md). For this run only: it stands in for the
+                       the ENHANCED look. For this run only: it stands in for the
                        MODS screen's list (the settings), which it leaves as it is
    --no-mods           no user mods this run, whatever the MODS screen's list says
    --mission N         starts mission N of the mission table (its mission screen, its first map)
@@ -254,7 +254,7 @@ Usage: SkyNet [arguments]
                        docs/multiplayer.md "Master server")
    --dedicated --config server.json   a dedicated server: no window, GPU or sound (SDL is never
                        loaded), the log on stdout and in the config's log file, commands on stdin
-                       (docs/multiplayer.md "Dedicated server"); --password-hash TEXT prints a
+                       (docs/command-line.md "Dedicated server"); --password-hash TEXT prints a
                        password_sha256 for the config
    --menu-script "steps"   drives the menus for checks, one step a frame, ';' between steps:
                        up/down/left/right/accept/back (menu keys), esc (the Esc key), select ID
@@ -279,7 +279,7 @@ Usage: SkyNet [arguments]
    --capture <dir>     a video's frames: every frame one fixed step of 1/fps s (not the wall
                        clock; one thread, no VSync) and the window, HUD included, saved as
                        <dir>\frame_000000.bmp, ... (--offscreen works); --capture-fps N (default 60),
-                       --capture-frames N quits after N frames (as --frames). docs/video.md
+                       --capture-frames N quits after N frames (as --frames)
    --camera-path file  the camera flies through the file's keys (lines "seconds x y z yaw pitch",
                        as --pos/--yaw/--pitch) by the capture's clock; no gun or panel drawn
    --no-hud            no gun, panel, hit flash or DM read-outs (videos; a demo's chase camera)
@@ -335,7 +335,7 @@ Usage: SkyNet [arguments]
                        into cache\lighting\<game>\<key>\MAP.NNN.reiv beside the game and exits
                        (an ENHANCED load bakes a missing one itself: "PREPARING LIGHTING")
    --record NAME       records a demo from the start of --mission / --map to demos\NAME.sndemo
-                       beside the game (written when the run ends or on `stop`; docs/demos.md)
+                       beside the game (written when the run ends or on `stop`)
    --playdemo NAME     plays demos\NAME.sndemo (a path works too) and reports a desync;
                        --timedemo NAME plays it as fast as it renders, reports the frame rate and quits.
                        --benchmark with either skips the per-tick desync checks (frame rate only).
@@ -349,8 +349,9 @@ Usage: SkyNet [arguments]
                        two runs draw the same frame (tools/lookshots.ps1's regression shots)
    --workers N         the job pool's worker threads for this run (0: none; else the setting)
    --host=MAP.NNN | --join=HOST[:PORT] [...]   a network deathmatch in the window
-                       (docs/multiplayer.md "Running it" lists its options)
-   --help              this text
+                       (docs/command-line.md "Network deathmatch" lists its options)
+   --help              this text (all options: docs/command-line.md; console
+                       commands: docs/console.md)
 )HELP";
 }
 

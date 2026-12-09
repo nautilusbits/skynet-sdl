@@ -11,6 +11,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -28,12 +29,14 @@
 #include "audio/sound_bank.h"
 #include "audio/sound_event.h"
 #include "gameplay/campaign/game_session.h"
+#include "gameplay/campaign/session_commands.h"
 #include "gameplay/enemies/enemy_models.h"
 #include "render/actors/avatar_renderer.h"
 #include "net/bot_brain.h"
 #include "net/dm_avatar.h"
 #include "ui/menu/avatar_preview.h"
 #include "net/dm_avatar_table.h"
+#include "net/dm_commands.h"
 #include "net/dm_game.h"
 #include "net/dm_host.h"
 #include "net/dm_protocol.h"
@@ -381,9 +384,32 @@ void caught_nav_outline_outlives_the_game() {
     CHECK(frame.nav_outline->size() == lines);
 }
 
+/// In a network game without the host's cheats, hurt and enemies (and its
+/// other names) refuse as the other cheats do; the session is never asked.
+void dm_refuses_hurt_and_enemies() {
+    retroeng::commands::CommandRegistry registry;
+    skynet::campaign::SessionCommands::register_commands(
+        registry, []() -> skynet::campaign::GameSession& {
+            throw std::runtime_error("the session was asked");
+        });
+    DmCommands::guard(
+        registry, [] { return true; }, [] { return false; });
+
+    for (const char* line : {"hurt 100", "enemies", "showspawns", "cfyr"}) {
+        INFO(line);
+        const std::vector<std::string> out = registry.run(line);
+        REQUIRE(out.size() == 1);
+        CHECK(out[0].find("has not allowed cheats") != std::string::npos);
+    }
+}
+
 }  // namespace
 
 TEST_SUITE("dm_play") {
+
+TEST_CASE("dm_play: dm refuses hurt and enemies") {
+    dm_refuses_hurt_and_enemies();
+}
 
 TEST_CASE("dm_play: weapon bits round trip") {
     weapon_bits_round_trip();

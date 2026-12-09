@@ -54,6 +54,9 @@ public:
     void free_from_robots();
     /// A robot met on foot hurts (#64), after his move.
     void robot_contact(float clock, float dt);
+    /// A map object met on foot hurts by its contact word (#93), after his
+    /// move.
+    void object_contact(const formats::MapFile* map, float clock, float dt);
     void fall();
 
 private:
