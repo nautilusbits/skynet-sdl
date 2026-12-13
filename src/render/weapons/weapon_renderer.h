@@ -26,6 +26,7 @@
 #include "retroeng/render/material.h"
 #include "world/dropped_sprite.h"
 #include "core/look.h"
+#include "formats/bytes.h"
 #include "render/enhanced/fire_flames.h"
 #include "render/enhanced/impact_effects.h"
 #include "core/options.h"
@@ -143,6 +144,15 @@ public:
     static retroeng::render::Material bolt_material(
         const retroeng::render::Material& material, const std::string& model,
         Look look);
+
+    /// The palette the enhanced look adds a muzzle flash through: each colour
+    /// scaled by its brightest channel, black at glow_dark or under, whole at
+    /// glow_full. The flare's dark brown rim (TEXTURE.219 indices 116-118,
+    /// brightest 94-151) adds nothing; its flame (index 14 up) stays whole.
+    /// DOS draws the rim opaque (no blend tables): the original look keeps it.
+    static std::vector<std::uint8_t> glow_palette(formats::ByteSpan rgba);
+    static constexpr int glow_dark = 160;
+    static constexpr int glow_full = 216;
 
     /// Loads what a weapon table can show, so the first shot does not stall;
     /// returns the materials for Renderer::warm_up.
@@ -266,6 +276,8 @@ private:
     /// scope (map_released).
     std::unique_ptr<TextureStore> textures_;
     retroeng::render::TextureHandle palette_;
+    /// glow_palette() of the game palette; none without one.
+    retroeng::render::TextureHandle glow_palette_;
     /// The drops a mod draws as models.
     mods::SpriteModelView sprite_models_;
     enhanced::FireFlames fire_flames_;

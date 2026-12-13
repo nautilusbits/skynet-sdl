@@ -7,6 +7,7 @@
 
 #include "formats/model3d.h"
 #include "world/collision/level_collision.h"
+#include "world/collision/finite_push.h"
 #include "gameplay/enemies/robots.h"
 
 namespace skynet::enemies {
@@ -88,7 +89,7 @@ Vec3 RobotColliders::free(const retroeng::physics::SphereBody& body,
 
     touched_ = true;
 
-    Vec3 push = alone_.depenetrate(body, feet, skin);
+    Vec3 push = collision::finite_push(alone_, body, feet, skin);
     if (push.length() < min_push) {
         return feet;
     }

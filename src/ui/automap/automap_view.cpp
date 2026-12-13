@@ -124,9 +124,8 @@ void AutomapView::draw_scene(Level& level,
 
     // No haze in the automap (DOS installs a no-op cue, 0x14a63c(-1)).
     if (level.outdoor() && level.ground() != nullptr) {
-        Material ground = level.ground()->material();
-        ground.unfogged = true;
-        level.ground()->draw(renderer_, eye, far_clip, ground);
+        level.ground()->draw(renderer_, eye, far_clip,
+                             AutomapLight::unlit(level.ground()->material()));
     }
 
     const AutomapStyle style = AutomapLight::style_of(level.detail);
@@ -201,9 +200,8 @@ void AutomapView::draw_placed(Level& level, const PlacedAutomap& placed,
             }
         }
 
-        material.unfogged = true;
         ModelMesh::Part drawn = part;
-        drawn.material = material;
+        drawn.material = AutomapLight::unlit(material);
         placed.mesh.draw(renderer_, drawn, 0, world);
     }
 }

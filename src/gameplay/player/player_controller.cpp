@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "core/view_matrix.h"
+#include "world/collision/finite_push.h"
 
 namespace skynet::player {
 
@@ -236,7 +237,7 @@ void PlayerController::walk(float dt, float fwd, float str, bool run,
 
     // A blast's shove rides on the legs' speed for the move only.
     velocity = Vec3{h.x + shove_.x, vy, h.z + shove_.z};
-    position += world_->depenetrate(body_, position, skin);
+    position += collision::finite_push(*world_, body_, position, skin);
     const Vec3 before = position;
     const bool on_floor_before = on_floor_;
     const float fall_speed = -vy;
@@ -514,7 +515,9 @@ bool PlayerController::step_up_from(const Vec3& start, const Vec3& fwd,
 // free.
 void PlayerController::grab_ledge(const Vec3& fwd) {
     const Vec3 at = position + fwd + Vec3{0.0f, ledge_rise, 0.0f};
-    if (world_->depenetrate(body_, at, skin).length_squared() > 1e-6f) {
+    // A NaN push (finite_push.h) is no free spot either.
+    const Vec3 out = world_->depenetrate(body_, at, skin);
+    if (!collision::finite(out) || out.length_squared() > 1e-6f) {
         return;
     }
 

@@ -33,6 +33,10 @@ bool near(float expected, float actual, float tolerance = 1e-3f) {
     return std::fabs(expected - actual) <= tolerance;
 }
 
+bool finite(const Vec3& v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
 TriangleGrid floor_grid(float y) {
     constexpr float half = 100000.0f;
     std::vector<Triangle> triangles;
@@ -440,6 +444,7 @@ void walk_for(PlayerController& player, float seconds) {
     tick.down = mask(a.forward);
     for (float t = 0.0f; t < seconds; t += dt) {
         player.step(tick, dt, a);
+        REQUIRE(finite(player.position));
     }
 }
 
@@ -487,6 +492,44 @@ void player_falls_off_ledges_test() {
     }
     CHECK(air_ticks * dt > 0.4f);
     CHECK(near(0.0f, player.position.y, 0.5f));
+}
+
+/// One sliver face with two corners in one point, as a mesh with a doubled
+/// vertex gives: closest_point on it is 0/0. TriangleGrid drops such faces,
+/// a TriangleSource of the game's (robots, movers) need not.
+class SliverSource final : public retroeng::physics::TriangleSource {
+public:
+    retroeng::physics::Box bounds() const override {
+        return {sliver_.min(), sliver_.max()};
+    }
+
+    void gather(const retroeng::physics::Box& box,
+                std::vector<Triangle>& into) const override {
+        if (bounds().overlaps(box)) {
+            into.push_back(sliver_);
+        }
+    }
+
+private:
+    Triangle sliver_{{0.0f, 0.0f, -60.0f}, {0.0f, 0.0f, -60.0f},
+                     {0.0f, 100.0f, -60.0f}, -1};
+};
+
+void player_stays_finite_test() {
+    // A push out of a face that comes back NaN (a sliver; on arm64 also a
+    // long thin face, as FMA breaks closest_point's region tests) is no push:
+    // the soldier keeps a finite position. RetroEng 1.0.7 treats the sliver
+    // as a solid edge (he stops at it, z about -49); walk_for checks every
+    // tick's position is finite, and he must have walked up to it.
+    CollisionWorld world;
+    TriangleGrid ground = floor_grid(0.0f);
+    SliverSource sliver;
+    world.add(ground);
+    world.add(sliver);
+    PlayerController player(world);
+    player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+    walk_for(player, 1.0f);
+    CHECK(player.position.z < -30.0f);
 }
 
 void player_body_reaches_83_test() {
@@ -621,6 +664,10 @@ TEST_CASE("player: player step is 25 test") {
 
 TEST_CASE("player: player falls off ledges test") {
     player_falls_off_ledges_test();
+}
+
+TEST_CASE("player: player stays finite test") {
+    player_stays_finite_test();
 }
 
 TEST_CASE("player: player body reaches 83 test") {

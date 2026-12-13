@@ -101,6 +101,7 @@ set(skynet_test_sources
     gameplay/hk_tests.cpp
     gameplay/robot_combat_tests.cpp
     gameplay/robot_witness_tests.cpp
+    gameplay/robot_slope_tests.cpp
     gameplay/robot_contact_tests.cpp
     # G5: campaign integration
     gameplay/session_dos_tests.cpp

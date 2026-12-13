@@ -5,6 +5,34 @@ takes it from there). The C++ port counts 1.9.x until the final release:
 each batch raises the patch number (1.9.1, 1.9.2, … 1.9.10, …). 2.0.0 is
 the first C++ release on GitHub. The C# history is on branch `csharp`.
 
+## 2.0.8
+
+Fixes
+- The jeep no longer freezes when a wheel falls under an overhang or it
+  climbs a sloped mesh: a mesh the hull already touches blocks only if
+  the car moves sideways deeper into it (DOS undoes the tick and would
+  freeze too). Wheels no longer jump onto robots far above them; the
+  crash sound no longer repeats while stuck.
+- Debug overlay: the objective pointer counts every objective act, not
+  only [M1] (mission 10's "no live source" was a false alarm).
+
+## 2.0.7
+
+Fixes
+- arm64 (Android, macOS Apple Silicon): the soldier's position could turn
+  NaN against long thin walls (FMA broke the engine's closest point).
+  Fixed in RetroEng 1.0.7; the game also ignores any non-finite collision
+  push (soldier, jeep, HK, robots).
+- IMPROVED AI: a robot above you on a slope fires; its script now gets
+  the 3D distance to your eye, as the gun does.
+- ENHANCED: the map view (Tab) is drawn unlit and without haze, as DOS
+  draws it; indoor corridors were black.
+- ENHANCED: muzzle flashes lose their dark palette rim; distant additive
+  flashes no longer show a fog-coloured card.
+
+Engine
+- RetroEng 1.0.7.
+
 ## 2.0.6
 
 Engine

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -249,6 +250,54 @@ void robot_flash_test() {
     CHECK(Robots::flash_of(13) == EffectKind::AddedFlash);
 }
 
+// The enhanced look adds the muzzle flare (TEXTURE.219) to the scene: its
+// dark brown rim must add nothing (a brown square round the flame
+// otherwise), its flame stay whole. Colours: SKYNET.COL.
+void glow_palette_test() {
+    struct Entry {
+        int index;
+        std::uint8_t r, g, b;
+        bool flame;
+    };
+    const Entry flare[] = {
+        {5, 255, 255, 97, true},   {6, 255, 210, 67, true},
+        {9, 255, 131, 0, true},    {14, 216, 111, 37, true},
+        {115, 255, 191, 0, true},  {116, 151, 78, 26, false},
+        {117, 112, 70, 41, false}, {118, 94, 57, 53, false},
+    };
+    std::vector<std::uint8_t> rgba(256 * 4, 0);
+    for (const Entry& e : flare) {
+        const std::size_t at = static_cast<std::size_t>(e.index) * 4;
+        rgba[at] = e.r;
+        rgba[at + 1] = e.g;
+        rgba[at + 2] = e.b;
+        rgba[at + 3] = 255;
+    }
+
+    const std::vector<std::uint8_t> glow = WeaponRenderer::glow_palette(
+        skynet::formats::ByteSpan{rgba.data(), rgba.size()});
+    REQUIRE_EQ(rgba.size(), glow.size());
+    for (const Entry& e : flare) {
+        const std::size_t at = static_cast<std::size_t>(e.index) * 4;
+        CAPTURE(e.index);
+        // Added: an opaque texel of the palette, black or the colour itself.
+        CHECK_EQ(255, static_cast<int>(glow[at + 3]));
+        if (e.flame) {
+            CHECK_EQ(static_cast<int>(e.r), static_cast<int>(glow[at]));
+            CHECK_EQ(static_cast<int>(e.g), static_cast<int>(glow[at + 1]));
+            CHECK_EQ(static_cast<int>(e.b), static_cast<int>(glow[at + 2]));
+            continue;
+        }
+
+        CHECK_EQ(0, static_cast<int>(glow[at]));
+        CHECK_EQ(0, static_cast<int>(glow[at + 1]));
+        CHECK_EQ(0, static_cast<int>(glow[at + 2]));
+    }
+
+    // Index 0 stays the cut-out.
+    CHECK_EQ(0, static_cast<int>(glow[3]));
+}
+
 // Issue #104: a planted satchel stands on the floor as DOS's map sprite
 // (FUN_00124619: its centre half its height + 2 over the floor), not
 // centred on it.
@@ -324,6 +373,10 @@ TEST_CASE("weapon_renderer: capture pieces test") {
 
 TEST_CASE("weapon_renderer: capture puffs test") {
     capture_puffs_test();
+}
+
+TEST_CASE("weapon_renderer: glow palette test") {
+    glow_palette_test();
 }
 
 TEST_CASE("weapon_renderer: satchel stands test") {

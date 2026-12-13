@@ -153,6 +153,14 @@ std::vector<const MapEntity*> heads(
 
 }  // namespace
 
+std::vector<int> ObjectivePointer::all_sections() {
+    std::vector<int> all(formats::Briefing::mission_sections);
+    for (int i = 0; i < formats::Briefing::mission_sections; ++i) {
+        all[static_cast<std::size_t>(i)] = i;
+    }
+    return all;
+}
+
 std::vector<int> ObjectivePointer::pending_sections(
     const campaign::GameSession& session) {
     const behaviour::MissionProgress& p = session.progress();
@@ -162,11 +170,7 @@ std::vector<int> ObjectivePointer::pending_sections(
 
     const formats::Briefing* briefing = session.briefing();
     if (briefing == nullptr) {
-        std::vector<int> all(formats::Briefing::mission_sections);
-        for (int i = 0; i < formats::Briefing::mission_sections; ++i) {
-            all[static_cast<std::size_t>(i)] = i;
-        }
-        return all;
+        return all_sections();
     }
 
     const behaviour::ProgressSnapshot snapshot = p.snapshot();
@@ -218,6 +222,10 @@ ObjectiveReport ObjectivePointer::find(campaign::GameSession& session) {
     const MapFile& map = *session.map_file();
     LevelBehaviour& behaviour = *session.behaviour();
     const retroeng::Vec3 feet = session.player().position;
+    // Any objective act takes one off DOS's counter, its section pending or
+    // not (Future Shock mission 10: [M1] is the entry, MAP.100's record is
+    // act 0x27).
+    const std::vector<int> counted = all_sections();
 
     std::vector<Source> sources;
     std::map<int, int> robot_counts;
@@ -225,7 +233,7 @@ ObjectiveReport ObjectivePointer::find(campaign::GameSession& session) {
         for (const std::unique_ptr<enemies::Enemy>& robot :
              session.robots()->all()) {
             const int index = robot->death_act() - ActRules::objective_first;
-            if (robot->alive() && contains(pending, index) &&
+            if (robot->alive() && contains(counted, index) &&
                 (robot->death_state() & death_act_bit) != 0) {
                 ++robot_counts[index];
                 sources.push_back(Source{
@@ -254,7 +262,7 @@ ObjectiveReport ObjectivePointer::find(campaign::GameSession& session) {
         }
     }
 
-    records(map, behaviour, pending, sources);
+    records(map, behaviour, counted, sources);
     if (const std::optional<OverlayTarget> here = nearest(sources, feet)) {
         report.target = here;
         report.note = note;
@@ -269,7 +277,7 @@ ObjectiveReport ObjectivePointer::find(campaign::GameSession& session) {
         sections += "[M" + number(index + 1) + "]";
     }
 
-    Elsewhere found = elsewhere(session, map, behaviour, pending, feet);
+    Elsewhere found = elsewhere(session, map, behaviour, counted, feet);
     report.target = found.target;
     const std::string missing =
         "no live source of " + sections + " on MAP." + padded_number(

@@ -11,6 +11,7 @@
 #include "retroeng/core/prof.h"
 #include "retroeng/physics/collision_world.h"
 #include "retroeng/physics/intersect.h"
+#include "world/collision/finite_push.h"
 
 namespace skynet::vehicles {
 
@@ -175,6 +176,9 @@ void VehicleController::drive(float dt, float fwd_in, float str_in) {
     const float pre_speed = speed;
     const std::array<Wheel, wheel_count> pre_wheels = wheels_;
     const Pose pre_pose = pose_;
+    // Port: the meshes near the hull before the move (see the header).
+    std::vector<HullTouch> before;
+    hull_touches(pre_pos, pre_pose, jeep_hull_near, before);
 
     steer(dt);
     place_wheels();
@@ -201,7 +205,8 @@ void VehicleController::drive(float dt, float fwd_in, float str_in) {
     const RamOutcome ram_outcome = ram_after_move(pre_pos, pre_yaw, dt);
     const bool rammed = ram_outcome == RamOutcome::Bounced ||
                         ram_outcome == RamOutcome::Stopped;
-    if (rammed || (ram_outcome == RamOutcome::None && hull_blocked())) {
+    if (rammed || (ram_outcome == RamOutcome::None &&
+                   hull_blocked(before, pre_pos, pre_pose))) {
         if (!rammed) {
             if (sound) {
                 sound(sound_crash);
@@ -395,7 +400,8 @@ std::optional<VehicleController::Ground> VehicleController::ground_at(
                    triangles);
 
     // The terrain counts at any height, a mesh top from 10 under the wheel
-    // to 60 over it; the higher wins (0x138d00).
+    // to 60 over it; the higher wins (0x138d00). A robot's faces count as a
+    // mesh's: DOS makes its segments map records (0x13996e).
     const retroeng::Vec3 from{at.x, top + 1.0f, at.z};
     const retroeng::Vec3 down{0.0f, -1.0f, 0.0f};
     std::optional<Ground> best;
@@ -407,7 +413,7 @@ std::optional<VehicleController::Ground> VehicleController::ground_at(
         }
 
         const float y = from.y - distance;
-        const bool terrain = triangle.owner < 0;
+        const bool terrain = triangle.owner == terrain_owner;
         if (!terrain && (y < bottom || y > at.y + jeep_step)) {
             continue;
         }
@@ -419,14 +425,55 @@ std::optional<VehicleController::Ground> VehicleController::ground_at(
     return best;
 }
 
-bool VehicleController::hull_blocked() const {
+bool VehicleController::hull_blocked(const std::vector<HullTouch>& before,
+                                     const retroeng::Vec3& pre_pos,
+                                     const Pose& pre_pose) const {
+    std::vector<HullTouch> now;
+    hull_touches(body_.position, pose_, 0.0f, now);
+
+    // A mesh near before the move is judged on the car's x/z travel alone:
+    // the hull as it was, shifted. The wheels' new tilt may sink it a few
+    // units (backing out from under an overhang lifts the nose).
+    std::vector<HullTouch> shifted;
+    const retroeng::Vec3 travel{body_.position.x - pre_pos.x, 0.0f,
+                                body_.position.z - pre_pos.z};
+    hull_touches(pre_pos + travel, pre_pose, 0.0f, shifted);
+
+    for (const HullTouch& touch : now) {
+        const HullTouch* was = find_touch(before, touch.owner);
+        if (was == nullptr) {
+            return true;  // DOS: a new touch blocks
+        }
+
+        const HullTouch* moved = find_touch(shifted, touch.owner);
+        if (moved != nullptr &&
+            moved->distance < was->distance - jeep_deeper_slop) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const VehicleController::HullTouch* VehicleController::find_touch(
+    const std::vector<HullTouch>& touches, int owner) {
+    for (const HullTouch& touch : touches) {
+        if (touch.owner == owner) {
+            return &touch;
+        }
+    }
+    return nullptr;
+}
+
+void VehicleController::hull_touches(const retroeng::Vec3& at,
+                                     const Pose& pose, float extra,
+                                     std::vector<HullTouch>& into) const {
+    into.clear();
     std::vector<retroeng::physics::Triangle> triangles;
-    const float r = jeep_hull_radius;
+    const float r = jeep_hull_radius + extra;
     for (const float ahead : jeep_hull_ahead) {
-        const retroeng::Vec3 centre = body_.position +
-                                      pose_.right * jeep_hull_right +
-                                      pose_.up * jeep_hull_up +
-                                      pose_.ahead * ahead;
+        const retroeng::Vec3 centre = at + pose.right * jeep_hull_right +
+                                      pose.up * jeep_hull_up +
+                                      pose.ahead * ahead;
         const retroeng::Vec3 reach{r, r, r};
         triangles.clear();
         world_->gather(retroeng::physics::Box{centre - reach, centre + reach},
@@ -439,12 +486,22 @@ bool VehicleController::hull_blocked() const {
             const retroeng::Vec3 p =
                 retroeng::physics::intersect::closest_point(centre, t.a, t.b,
                                                             t.c);
-            if (retroeng::distance_squared(p, centre) < r * r) {
-                return true;
+            const float d = retroeng::distance(p, centre);
+            if (d >= r) {
+                continue;
+            }
+
+            // One entry per mesh: its nearest sphere centre.
+            const auto known = std::find_if(
+                into.begin(), into.end(),
+                [&t](const HullTouch& h) { return h.owner == t.owner; });
+            if (known == into.end()) {
+                into.push_back(HullTouch{t.owner, d});
+            } else {
+                known->distance = std::min(known->distance, d);
             }
         }
     }
-    return false;
 }
 
 void VehicleController::aim_view(float dt) {
@@ -543,7 +600,8 @@ void VehicleController::hover(float dt, float fwd_in, float str_in, float vert,
     }
 
     body_.velocity = v;
-    body_.position += world_->depenetrate(sphere_, body_.position, skin);
+    body_.position +=
+        collision::finite_push(*world_, sphere_, body_.position, skin);
     const retroeng::Vec3 was = body_.position;
     move_and_slide(dt);
     clamp_to_ceiling(was);

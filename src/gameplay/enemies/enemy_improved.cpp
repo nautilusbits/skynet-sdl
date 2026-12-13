@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "retroeng/core/sim_random.h"
+#include "world/collision/finite_push.h"
 
 namespace skynet::enemies {
 namespace {
@@ -688,8 +689,8 @@ void Enemy::fly(float dt, float want_yaw, float speed, bool see,
     const bool looks = look_due(sense_count_);
     if (hull_version_ != kept_hull_ || blocked_ || looks) {
         kept_hull_ = hull_version_;
-        position_ += ctx_->world().depenetrate(hull(), position_, skin,
-                                               depenetrate_rounds);
+        position_ += collision::finite_push(ctx_->world(), hull(), position_,
+                                            skin, depenetrate_rounds);
     }
 
     // A mine within its hull and blast reach of the soldier closes in: the

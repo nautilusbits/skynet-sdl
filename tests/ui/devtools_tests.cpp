@@ -1,5 +1,8 @@
 #include "support/test_support.h"
 
+#include <cstdlib>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -7,7 +10,14 @@
 #include "retroeng/core/overlay_text.h"
 
 #include "ui/devtools/game_lines.h"
+#include "ui/devtools/objective_pointer.h"
 #include "core/game_zones.h"
+#include "formats/game_data.h"
+#include "formats/map_file.h"
+#include "gameplay/campaign/game_session.h"
+#include "gameplay/campaign/save_game.h"
+#include "gameplay/vehicles/vehicle_rig.h"
+#include "world/behaviour/behaviour_model.h"
 
 namespace skynet_tests {
 namespace {
@@ -119,6 +129,81 @@ void game_lines_tests() {
     }
 }
 
+/// Future Shock's data with SkyNET's, when SKYNET_TEST_DATA names
+/// SkyNET's folder and Future Shock's is installed beside it.
+std::unique_ptr<skynet::formats::GameData> shock_data() {
+    const char* value = std::getenv("SKYNET_TEST_DATA");
+    if (value == nullptr || *value == '\0') {
+        return nullptr;
+    }
+    const std::optional<std::string> fs =
+        skynet::formats::GameDataLocator::other_game_dir(value);
+    if (!fs) {
+        return nullptr;
+    }
+    return skynet::formats::GameData::open(*fs, value);
+}
+
+/// Future Shock mission 10 (tests/saves/stuck-map100.sav): the briefing's
+/// one entry is [M1], but MAP.100's only objective record is act 0x27
+/// ([M2]), raised by the CHURCH's proximity act. Any objective act takes
+/// one off DOS's counter, so the pointer leads there.
+void points_at_any_objective_act() {
+    const std::unique_ptr<skynet::formats::GameData> data = shock_data();
+    if (!data) {
+        return;
+    }
+
+    const std::vector<std::uint8_t> bytes = read_file(
+        std::string(SKYNET_TEST_SOURCE) + "/saves/stuck-map100.sav");
+    REQUIRE(!bytes.empty());
+    skynet::campaign::GameSession session(*data);
+    skynet::vehicles::VehicleRig rig(session);
+    session.load(skynet::campaign::SaveFile::read(bytes));
+
+    skynet::devtools::ObjectivePointer pointer;
+    const ObjectiveReport report = pointer.find(session);
+    CHECK_EQ(1, report.left);
+    REQUIRE(report.target.has_value());
+    CHECK(report.target->text.find("act 27") != std::string::npos);
+    CHECK(report.target->text.find("CHURCH") != std::string::npos);
+}
+
+/// The church is reachable: arriving there ends mission 10.
+void church_ends_mission_10() {
+    const std::unique_ptr<skynet::formats::GameData> data = shock_data();
+    if (!data) {
+        return;
+    }
+
+    const std::vector<std::uint8_t> bytes = read_file(
+        std::string(SKYNET_TEST_SOURCE) + "/saves/stuck-map100.sav");
+    REQUIRE(!bytes.empty());
+    skynet::campaign::GameSession session(*data);
+    skynet::vehicles::VehicleRig rig(session);
+    session.load(skynet::campaign::SaveFile::read(bytes));
+    session.soldier().god = true;
+
+    const skynet::formats::MapFile& map = *session.map_file();
+    const skynet::formats::MapEntity* church = nullptr;
+    for (const skynet::formats::MapEntity& e : map.entities()) {
+        if (e.name_index >= 0 &&
+            e.name_index < static_cast<int>(map.names().size()) &&
+            map.names()[static_cast<std::size_t>(e.name_index)] == "CHURCH") {
+            church = &e;
+        }
+    }
+    REQUIRE(church != nullptr);
+
+    session.player().position =
+        skynet::behaviour::BehaviourModel::position(*church);
+    for (int t = 0; t < 120 && !session.progress().complete(); ++t) {
+        session.tick(retroeng::TickInput{}, skynet::player::PlayerActions{},
+                     skynet::weapons::WeaponInput{}, false);
+    }
+    CHECK(session.progress().complete());
+}
+
 }  // namespace
 
 TEST_SUITE("devtools") {
@@ -129,6 +214,14 @@ TEST_CASE("devtools: game zones tests") {
 
 TEST_CASE("devtools: game lines tests") {
     game_lines_tests();
+}
+
+TEST_CASE("devtools: points at any objective act") {
+    points_at_any_objective_act();
+}
+
+TEST_CASE("devtools: church ends mission 10") {
+    church_ends_mission_10();
 }
 
 }  // TEST_SUITE

@@ -26,7 +26,15 @@
 // from that side's front-rear pair, its roll from the front pair; the slope
 // adds 1148*sin(pitch) while a wheel is down (0x136045). A hull touching a
 // mesh undoes the tick, negates the speed and centres the wheel (0x13627e,
-// 0x135db4). The eye is 70 over the car (0x1361e1). The pedals: throttle
+// 0x135db4). Port guard: DOS's test (0x144d94) is a plain overlap after the
+// move and its undo puts the wheels back too, so a car whose every move -
+// even the wheels' settling - touches a mesh froze for good (a robot or
+// door moved into the hull, a nose tilted under an overhang). A mesh within
+// 10 of the hull when the tick starts is judged on the car's x/z travel
+// alone: the hull as it was, shifted; only a shift deeper into it blocks.
+// Any other touch blocks as in DOS. Robots are meshes to the wheels too
+// (records in DOS), never the terrain. The eye is 70 over the car
+// (0x1361e1). The pedals: throttle
 // 1148 / gear up to 683.6, brake 459 to -140, drag 153; the heading turns
 // above 21.45 u/s at wheel*721.6 / v rad/s, at most 1.074; the wheel goes
 // lock to lock in 0.305 s. The turret's pitch is +-45 degrees (0x135b04),
@@ -47,6 +55,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <vector>
 
 #include "gameplay/player/player_controller.h"
 #include "gameplay/vehicles/ramming.h"
@@ -271,6 +280,15 @@ private:
     /// A body moved further than this between ticks was put there (a load, a
     /// level start): the wheels are seated again.
     static constexpr float jeep_teleport = 200.0f;
+    /// The terrain's collision owner (LevelCollision); robots are -2, map
+    /// records their offset.
+    static constexpr int terrain_owner = -1;
+    /// A mesh this near the hull when a tick starts is judged on the car's
+    /// x/z travel alone.
+    static constexpr float jeep_hull_near = 10.0f;
+    /// How much nearer such a mesh the shifted hull may come (float noise at
+    /// the maps' coordinates).
+    static constexpr float jeep_deeper_slop = 0.1f;
 
     /// One wheel point (DOS's 0x1c-byte record): where it is, its fall speed
     /// (u/s, up positive).
@@ -320,8 +338,23 @@ private:
     void seat_wheels();
     /// DOS's probe 0x138d00 at a wheel; nullopt: no ground.
     std::optional<Ground> ground_at(const retroeng::Vec3& at) const;
-    /// DOS 0x13ac3e: a hull sphere touches a mesh face.
-    bool hull_blocked() const;
+    /// A mesh the hull touches and its nearest sphere centre's distance.
+    struct HullTouch {
+        int owner = 0;
+        float distance = 0.0f;
+    };
+
+    /// DOS 0x13ac3e: the meshes a hull sphere, grown by `extra`, touches
+    /// with the car at `at` in `pose`.
+    void hull_touches(const retroeng::Vec3& at, const Pose& pose, float extra,
+                      std::vector<HullTouch>& into) const;
+    /// The move touched a mesh; `before`: those near the hull at `pre_pos`
+    /// in `pre_pose`, judged on the travel alone.
+    bool hull_blocked(const std::vector<HullTouch>& before,
+                      const retroeng::Vec3& pre_pos,
+                      const Pose& pre_pose) const;
+    static const HullTouch* find_touch(const std::vector<HullTouch>& touches,
+                                       int owner);
     /// The turret's view, the cab's tilt and the engine from the pose.
     void aim_view(float dt);
     void hover(float dt, float fwd_in, float str_in, float vert, bool run);

@@ -13,6 +13,7 @@
 #include "formats/bsa.h"
 #include "formats/game_data.h"
 #include "formats/model3d.h"
+#include "formats/palette.h"
 #include "render/enhanced/effect_table.h"
 #include "core/interpolation.h"
 #include "render/enhanced/look_lighting.h"
@@ -40,13 +41,17 @@ namespace {
 /// The sprites' state: tested against what is behind, both faces.
 constexpr RenderState sprite_state{alpha_test, Cull::None};
 
-/// A muzzle flash in the enhanced look: added to the scene, so the flare's dark
-/// rim and the hard edge of its cut-out (an upscaled DOS sprite's square) do
-/// not show.
-Material glow(Material material, retroeng::render::Depth depth) {
+/// A muzzle flash in the enhanced look: added to the scene through `palette`
+/// (WeaponRenderer::glow_palette), so the flare's dark rim adds nothing and
+/// its cut-out's edge does not show.
+Material glow(Material material, retroeng::render::Depth depth,
+              retroeng::render::TextureHandle palette) {
     material.state = RenderState{retroeng::render::queues::transparent,
                                  Cull::None, retroeng::render::Blend::Add,
                                  depth};
+    if (palette.index != 0) {
+        material.palette = palette;
+    }
     return material;
 }
 
@@ -89,6 +94,20 @@ WeaponRenderer::WeaponRenderer(retroeng::render::Renderer& renderer,
     };
     const std::uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
     quad_ = renderer.create_mesh(vertices, 4, indices, 6);
+
+    if (const std::optional<formats::Palette> game = data.load_palette()) {
+        std::vector<std::uint8_t> rgba(formats::Palette::colors * 4);
+        for (int i = 0; i < formats::Palette::colors; ++i) {
+            const std::size_t at = static_cast<std::size_t>(i) * 4;
+            rgba[at] = game->r(i);
+            rgba[at + 1] = game->g(i);
+            rgba[at + 2] = game->b(i);
+            rgba[at + 3] = 255;
+        }
+        const std::vector<std::uint8_t> glow =
+            glow_palette(formats::ByteSpan{rgba.data(), rgba.size()});
+        glow_palette_ = renderer.create_palette(glow.data(), glow.size());
+    }
 }
 
 int WeaponRenderer::frames_of(int bank) {
@@ -194,6 +213,11 @@ std::vector<Material> WeaponRenderer::preload(const WeaponTable& table) {
 
     if (const Sprite* flash = sprite(WeaponSystem::flash_bank, 0)) {
         materials.push_back(flash->material);
+        if (glow_palette_.index != 0) {
+            Material glowing = flash->material;
+            glowing.palette = glow_palette_;
+            materials.push_back(glowing);
+        }
     }
 
     for (const PieceType& type : ImpactPieces::types()) {
@@ -337,6 +361,23 @@ Material WeaponRenderer::look(const Sprite& s, bool effect) const {
     return enhanced::LookLighting::sprite_material(material, Look::Enhanced);
 }
 
+std::vector<std::uint8_t> WeaponRenderer::glow_palette(formats::ByteSpan rgba) {
+    std::vector<std::uint8_t> glow(rgba.begin(), rgba.end());
+    for (std::size_t i = 0; i + 3 < glow.size(); i += 4) {
+        // Brightest channel 151 (the rim) -> 0, 216 (the flame's edge) -> 1.
+        const int brightest = std::max({glow[i], glow[i + 1], glow[i + 2]});
+        const float keep = std::clamp(
+            static_cast<float>(brightest - glow_dark) /
+                static_cast<float>(glow_full - glow_dark),
+            0.0f, 1.0f);
+        for (std::size_t c = 0; c < 3; ++c) {
+            glow[i + c] = static_cast<std::uint8_t>(
+                std::lround(static_cast<float>(glow[i + c]) * keep));
+        }
+    }
+    return glow;
+}
+
 void WeaponRenderer::draw(WeaponSystem& weapons, const Vec3& eye) {
     capture(weapons, frame_);
     draw(frame_, eye);
@@ -423,7 +464,8 @@ void WeaponRenderer::draw(const WeaponFrame& weapons, const Vec3& eye,
         const int frame = std::min(e.frame, s->texture.frames - 1);
         Material material = look(*s, true);
         if (flash && sprite_tint_) {
-            material = glow(material, retroeng::render::Depth::Test);
+            material = glow(material, retroeng::render::Depth::Test,
+                            glow_palette_);
         }
         draw_billboard(material, eye, e.position,
                        static_cast<float>(s->texture.width) * scale,
@@ -596,7 +638,9 @@ void WeaponRenderer::draw_flash(const Vec3& at, float size, const Vec3& eye) {
     const float scale =
         size / static_cast<float>(
                    std::max({s->texture.width, s->texture.height, 1}));
-    draw_billboard(glow(look(*s, true), retroeng::render::Depth::Off), eye, at,
+    draw_billboard(glow(look(*s, true), retroeng::render::Depth::Off,
+                        glow_palette_),
+                   eye, at,
                    static_cast<float>(s->texture.width) * scale,
                    static_cast<float>(s->texture.height) * scale, 0);
 }

@@ -14,6 +14,7 @@
 
 #include "retroeng/physics/intersect.h"
 #include "core/interpolation.h"
+#include "world/collision/finite_push.h"
 
 namespace skynet::enemies {
 namespace {
@@ -694,7 +695,6 @@ AisSenses Enemy::sense(const std::optional<retroeng::Vec3>& player) {
 
     const retroeng::Vec3 to = *player - position_;
     const retroeng::Vec3 flat{to.x, 0.0f, to.z};
-    const float dist = flat.length();
     const int angle = dos_angle(flat);
     const int facing = round_to_int(yaw_ / tau * 2048.0f) & 0x7FF;
     if (keeps_sight(*player)) {
@@ -704,11 +704,11 @@ AisSenses Enemy::sense(const std::optional<retroeng::Vec3>& player) {
                          ? false
                          : perceive(*player);
     }
-    // CLASSIC: the script's Distance is exact and 3D to his eye (0x12abe9
-    // -> 0x13bf00 -> 0x14d775).
+    // The script's Distance is exact and 3D to his eye (0x12abe9 -> 0x13bf00
+    // -> 0x14d775). IMPROVED too: the gun's range is 3D, so a flat one
+    // stopped a walker on a hill above him out of range for good.
     const bool classic = ctx_->ai() == RobotAi::Classic;
-    result.distance =
-        classic ? retroeng::distance(eye_of(*player), position_) : dist;
+    result.distance = retroeng::distance(eye_of(*player), position_);
     result.bearing = (angle - facing) & 0x7FF;
     if (classic) {
         result.bearing = bearing_3d(eye_of(*player), result.bearing);
@@ -1347,7 +1347,8 @@ bool Enemy::step_hover(float dt, bool see) {
 Enemy::HoverStep Enemy::slide_hover(const retroeng::Vec3& step) {
     const retroeng::Vec3 none = retroeng::Vec3::zero();
     const auto push = [this](const retroeng::Vec3& by) {
-        return ctx_->world().depenetrate(hover_balls(), position_ + by, 0.0f, 1);
+        return collision::finite_push(ctx_->world(), hover_balls(),
+                                      position_ + by, 0.0f, 1);
     };
     const float depth = push(none).length();
     const auto met = [&push, &none, depth](const retroeng::Vec3& by) {

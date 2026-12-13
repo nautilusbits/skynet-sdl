@@ -40,4 +40,11 @@ int AutomapLight::row_of(float brightness) {
                                             formats::HazeTable::steps - 1)));
 }
 
+retroeng::render::Material AutomapLight::unlit(
+    retroeng::render::Material material) {
+    material.shading = retroeng::render::Shading::Original;
+    material.unfogged = true;
+    return material;
+}
+
 }  // namespace skynet::automap

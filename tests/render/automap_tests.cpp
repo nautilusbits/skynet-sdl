@@ -92,6 +92,20 @@ void test_light() {
     CHECK(AutomapLight::style_of(Detail::Low) == AutomapStyle::Flat);
 }
 
+void test_unlit() {
+    using retroeng::render::Material;
+    using retroeng::render::Shading;
+
+    // The map's meshes and ground are built lit for the enhanced look; the
+    // automap draws them by DOS's shade rows alone, unhazed, in both looks
+    // (an enhanced inset has no lamps: lit, its corridors went black).
+    Material lit;
+    lit.shading = Shading::Lit;
+    const Material drawn = AutomapLight::unlit(lit);
+    CHECK(drawn.shading == Shading::Original);
+    CHECK(drawn.unfogged);
+}
+
 void test_camera() {
     AutomapCamera camera;
     const Vec3 eye{100.0f, 200.0f, -300.0f};
@@ -266,6 +280,10 @@ TEST_CASE("automap: test seen") {
 
 TEST_CASE("automap: test light") {
     test_light();
+}
+
+TEST_CASE("automap: test unlit") {
+    test_unlit();
 }
 
 TEST_CASE("automap: test camera") {

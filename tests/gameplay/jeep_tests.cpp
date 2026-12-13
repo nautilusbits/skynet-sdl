@@ -30,7 +30,9 @@
 #include "gameplay/vehicles/vehicle_rig.h"
 #include "world/collision/level_collision.h"
 #include "gameplay/player/player_controller.h"
+#include "gameplay/enemies/robot_colliders.h"
 #include "gameplay/vehicles/map_border.h"
+#include "gameplay/vehicles/ramming.h"
 #include "gameplay/vehicles/vehicle_controller.h"
 #include "gameplay/vehicles/vehicle_guns.h"
 #include "world/missions/vehicle_mode.h"
@@ -280,6 +282,34 @@ std::optional<MoatRun> drive_the_moat(RunUp run_up) {
     return out;
 }
 
+/// The owner's stuck jeep (tests/saves/stuck-map100.sav): Future Shock
+/// mission 10, MAP.100, the car parked under the overhang of a mesh whose
+/// underside is a few units over the hull's front sphere, rear wheels
+/// still settling onto the terrain.
+struct StuckRide {
+    std::unique_ptr<skynet::formats::GameData> data;
+    std::unique_ptr<skynet::campaign::GameSession> session;
+    std::unique_ptr<skynet::vehicles::VehicleRig> rig;
+};
+
+std::optional<StuckRide> stuck_ride() {
+    StuckRide ride;
+    ride.data = shock_data();
+    if (!ride.data) {
+        return std::nullopt;
+    }
+
+    const std::vector<std::uint8_t> bytes = read_file(
+        std::string(SKYNET_TEST_SOURCE) + "/saves/stuck-map100.sav");
+    REQUIRE(!bytes.empty());
+    ride.session = std::make_unique<skynet::campaign::GameSession>(*ride.data);
+    ride.rig = std::make_unique<skynet::vehicles::VehicleRig>(*ride.session);
+    ride.session->load(skynet::campaign::SaveFile::read(bytes));
+    ride.session->soldier().god = true;
+    REQUIRE(ride.rig->mode() == VehicleMode::Jeep);
+    return ride;
+}
+
 // ---- jeep ------------------------------------------------------------------
 
 /// DOS v1.01 0x135744: FORWARD adds 1148 / gear whatever the sign of the
@@ -485,6 +515,173 @@ void hull_bounces_off_a_mesh() {
     CHECK(r.body.position.z > -300.0f + 90.0f);
     CHECK(fastest_back < -150.0f);
     CHECK_EQ(1, crashes);
+}
+
+/// A mesh wall across the car's way at z `z`, 300 high.
+void wall(std::vector<Triangle>& into, float z) {
+    into.push_back(Triangle{{-500.0f, 0.0f, z}, {500.0f, 0.0f, z},
+                            {500.0f, 300.0f, z}, mesh_owner});
+    into.push_back(Triangle{{-500.0f, 0.0f, z}, {500.0f, 300.0f, z},
+                            {-500.0f, 300.0f, z}, mesh_owner});
+}
+
+/// The owner's stuck jeep: a hull sphere already in a mesh when the tick
+/// starts (a door or robot moved into it). DOS's test (0x144d94) has no
+/// memory of the start, so every move was undone for good; the car must
+/// still back out.
+void backs_out_of_a_mesh() {
+    std::vector<Triangle> ground = flat();
+    wall(ground, -120.0f);  // the front sphere (90 ahead, 50) is 20 in
+    Ride r(VehicleMode::Jeep, std::move(ground), 0.0f);
+    run(r.body, 60, hold({keys().back}));
+    CHECK(r.body.position.z > 20.0f);
+}
+
+/// Inside a mesh the car may leave or slide, never go deeper.
+void no_deeper_into_a_mesh() {
+    std::vector<Triangle> ground = flat();
+    wall(ground, -120.0f);
+    Ride r(VehicleMode::Jeep, std::move(ground), 0.0f);
+    run(r.body, 60, hold({keys().forward}));
+    CHECK(r.body.position.z >= -0.5f);
+}
+
+/// A mesh ramp rising ahead (-Z) from z -300 at `degrees`, 600 long, a
+/// mesh deck on top.
+std::vector<Triangle> mesh_ramp(float degrees) {
+    std::vector<Triangle> ground = flat();
+    const float rise = std::tan(degrees * pi / 180.0f);
+    const float z0 = -300.0f;
+    const float z1 = z0 - 600.0f;
+    const float top = 600.0f * rise;
+    ground.push_back(Triangle{{-500.0f, 0.0f, z0}, {500.0f, 0.0f, z0},
+                              {500.0f, top, z1}, mesh_owner});
+    ground.push_back(Triangle{{-500.0f, 0.0f, z0}, {500.0f, top, z1},
+                              {-500.0f, top, z1}, mesh_owner});
+    quad(ground, -500.0f, 500.0f, z1 - 2000.0f, z1, top, mesh_owner);
+    return ground;
+}
+
+/// The longest run of ticks the car stood still with `input` held.
+int longest_freeze(Ride& r, int ticks, const TickInput& input) {
+    int run_now = 0;
+    int longest = 0;
+    for (int i = 0; i < ticks; ++i) {
+        const Vec3 was = r.body.position;
+        run(r.body, 1, input);
+        run_now = retroeng::distance(was, r.body.position) < 0.01f
+                      ? run_now + 1
+                      : 0;
+        longest = std::max(longest, run_now);
+    }
+    return longest;
+}
+
+/// The owner's second stuck jeep: driving onto a sloped mesh. Up it or
+/// bounced off it, the car never freezes with the throttle held.
+void never_freezes_on_a_mesh_ramp() {
+    for (const float degrees : {10.0f, 20.0f, 30.0f, 40.0f, 50.0f}) {
+        CAPTURE(degrees);
+        Ride r(VehicleMode::Jeep, mesh_ramp(degrees), 0.0f);
+        CHECK(longest_freeze(r, 900, hold({keys().forward})) < 30);
+        CHECK(longest_freeze(r, 300, hold({keys().back})) < 30);
+    }
+}
+
+/// A robot standing still: its sphere for the ram, its faces (a box over
+/// x0..x1, z0..z1, 0..`height`) in the soldier's world as RobotColliders
+/// gives them.
+struct StandingRobot : skynet::Damageable {
+    Vec3 at;
+    Vec3 centre() const override { return at; }
+    float radius() const override { return 40.0f; }
+    bool alive() const override { return true; }
+    void take_damage(const skynet::Damage&) override {}
+};
+
+void robot_box(std::vector<Triangle>& into, float x0, float x1, float z0,
+               float z1, float height) {
+    constexpr int owner = skynet::enemies::RobotColliders::owner;
+    quad(into, x0, x1, z0, z1, height, owner);
+    into.push_back(Triangle{{x0, 0.0f, z1}, {x1, 0.0f, z1},
+                            {x1, height, z1}, owner});
+    into.push_back(Triangle{{x0, 0.0f, z1}, {x1, height, z1},
+                            {x0, height, z1}, owner});
+}
+
+/// A robot walked into the parked car (robots never test the player, DOS
+/// 0x13996e): against the bumper or over a wheel, the car still backs out
+/// and never climbs onto it.
+void backs_away_from_a_robot() {
+    struct Spot {
+        float x0, x1, z0, z1;
+    };
+    // Against the front, then standing on the front-right wheel (40, -70).
+    for (const Spot spot : {Spot{-40.0f, 40.0f, -170.0f, -110.0f},
+                            Spot{20.0f, 60.0f, -90.0f, -50.0f}}) {
+        CAPTURE(spot.z0);
+        std::vector<Triangle> ground = flat();
+        robot_box(ground, spot.x0, spot.x1, spot.z0, spot.z1, 200.0f);
+        TriangleGrid grid(std::move(ground));
+        CollisionWorld world;
+        world.add(grid);
+        skynet::DamageTargets targets;
+        StandingRobot robot;
+        robot.at = Vec3{(spot.x0 + spot.x1) / 2.0f, 100.0f,
+                        (spot.z0 + spot.z1) / 2.0f};
+        targets.add(&robot);
+        skynet::vehicles::Ramming ramming(world, targets);
+        PlayerController body(world);
+        body.spawn(Vec3{}, 0.0f);
+        VehicleController car(world, body);
+        car.ram = &ramming;
+        car.enter(VehicleMode::Jeep);
+        run(body, 30, hold());
+        CHECK(body.position.y < VehicleController::jeep_step);
+
+        run(body, 60, hold({keys().back}));
+        CHECK(body.position.z > 20.0f);
+        CHECK(body.position.y < VehicleController::jeep_step);
+    }
+}
+
+/// The stuck save: the rear wheels' fall tilts the nose into the mesh
+/// overhead, so DOS's undo (0x135db4, the wheels' records included) put
+/// them back in the air every tick; with no rear wheel down the pedals
+/// were dead (0x135727). The car must back out, and never freeze.
+void drives_out_of_the_stuck_save() {
+    for (const bool ahead : {false, true}) {
+        CAPTURE(ahead);
+        std::optional<StuckRide> ride = stuck_ride();
+        if (!ride) {
+            return;
+        }
+
+        const skynet::campaign::CampaignControls controls =
+            skynet::campaign::CampaignControls::create();
+        TickInput pedal;
+        pedal.down |= TickInput::bit(ahead ? controls.forward : controls.back);
+        const Vec3 start = ride->session->player().position;
+        int still = 0;
+        int longest = 0;
+        for (int t = 0; t < 180; ++t) {
+            const Vec3 was = ride->session->player().position;
+            controls.tick(*ride->session, pedal);
+            still = retroeng::distance(was, ride->session->player().position) <
+                            0.01f
+                        ? still + 1
+                        : 0;
+            longest = std::max(longest, still);
+        }
+
+        // Ahead the overhang comes lower: the car bounces off it, DOS's way.
+        const Vec3 end = ride->session->player().position;
+        CHECK(longest < 30);
+        if (!ahead) {
+            CHECK(retroeng::distance(Vec3{start.x, 0.0f, start.z},
+                                     Vec3{end.x, 0.0f, end.z}) > 100.0f);
+        }
+    }
 }
 
 /// #103, DOS v1.01 0x135727 / 0x136045: past the lip the rear wheels
@@ -802,6 +999,26 @@ TEST_CASE("jeep: hull bounces off a mesh") {
     hull_bounces_off_a_mesh();
 }
 
+TEST_CASE("jeep: backs out of a mesh") {
+    backs_out_of_a_mesh();
+}
+
+TEST_CASE("jeep: no deeper into a mesh") {
+    no_deeper_into_a_mesh();
+}
+
+TEST_CASE("jeep: never freezes on a mesh ramp") {
+    never_freezes_on_a_mesh_ramp();
+}
+
+TEST_CASE("jeep: backs away from a robot") {
+    backs_away_from_a_robot();
+}
+
+TEST_CASE("jeep: drives out of the stuck save") {
+    drives_out_of_the_stuck_save();
+}
+
 TEST_CASE("jeep: drives off the lip from #103") {
     drives_off_the_lip_from_103();
 }
@@ -865,3 +1082,4 @@ TEST_CASE("jeep: edge inside another box no hint") {
 }  // TEST_SUITE
 
 }  // namespace skynet_tests
+

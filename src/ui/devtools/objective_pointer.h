@@ -2,10 +2,12 @@
 
 // Port of SkyNet.Game/DevTools/ObjectivePointer.cs: the debug overlay's pointer
 // (the Godot port's debug_overlay.gd, read from the live behaviour instead of
-// its trigger graph): for the objective sections [M1]..[M5] still pending, the
-// records that raise them. An objective record (acts 0x26..0x2A, not yet spent)
-// is reached by the chain heads whose links walk to it: a trigger, a breakable
-// or the chain's first record (else the record itself, marked unsure); a robot
+// its trigger graph): while the counter is not spent, the records that raise
+// an objective act - any of [M1]..[M5], since each takes one off the counter
+// whether its section has an entry left or not. An objective record (acts
+// 0x26..0x2A, not yet spent) is reached by the chain heads whose links walk
+// to it: a trigger, a breakable or the chain's first record (else the record
+// itself, marked unsure); a robot
 // carrying such an act (its start marker's act, run when it dies) is a source
 // too. The nearest live source on this map gets the pointer. With none here,
 // the mission's other maps (the same decade) are searched along the doorways,
@@ -49,6 +51,8 @@ public:
     /// with no briefing text, every section while the counter is not spent.
     static std::vector<int> pending_sections(
         const campaign::GameSession& session);
+    /// Every section [M1]..[M5] (0-based).
+    static std::vector<int> all_sections();
 
     /// A record as the pointer names it: its mesh name, marker or sprite
     /// (bank/record), offset, act and kind.

@@ -14,6 +14,7 @@
 #include <cstdint>
 
 #include "retroeng/core/math.h"
+#include "retroeng/render/material.h"
 
 namespace skynet {
 
@@ -52,6 +53,11 @@ public:
 
     /// The shade row of a brightness 0..1 (HazeTable's 64 steps).
     static int row_of(float brightness);
+
+    /// `material` as the automap draws it, in both looks: by its shade rows
+    /// alone, no lamps, no haze (DOS: FUN_0013dc00, cue off at 0x14a63c).
+    static retroeng::render::Material unlit(
+        retroeng::render::Material material);
 };
 
 }  // namespace skynet::automap
