@@ -58,7 +58,7 @@ const std::map<int, Layout>& layouts() {
     static const std::map<int, Layout> table = {
         {7, make_layout(4, 6, 7, -1, -1, -1, -1, -1, -1, -1, -1,
                         std::array<int, 8>{11, 12, 13, 14, 15, 18, 19, 16}, 26,
-                        29, -1)},
+                        29, -1, 5)},
         {6, make_layout(4, 6, 7, -1, -1, -1, -1, -1, -1, -1, -1,
                         std::array<int, 8>{12, 13, 14, 15, 16, 19, 20, 17}, 21,
                         -1, -1, 5)},
@@ -219,7 +219,8 @@ EnemyType AisData::read_type(
         }
     }
 
-    // A hover's shape record {x, y, z, r}: |y| lifts it over the trail.
+    // A hover's or walker's shape record {x, y, z, r}: |y| lifts the trail
+    // point to its origin (0x1375e6, 0x13c69b).
     std::optional<int> shape;
     if (layout.shape >= 0 && is_pointer(p[layout.shape])) {
         shape = std::abs(exe_->i32(static_cast<std::uint32_t>(p[layout.shape]) +

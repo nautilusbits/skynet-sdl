@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "retroeng/physics/collision_world.h"
+#include "retroeng/physics/triangle_grid.h"
 #include "gameplay/enemies/robots.h"
 #include "gameplay/weapons/impact_pieces.h"
 #include "gameplay/weapons/projectile.h"
@@ -248,6 +249,47 @@ void robot_flash_test() {
     CHECK(Robots::flash_of(13) == EffectKind::AddedFlash);
 }
 
+// Issue #104: a planted satchel stands on the floor as DOS's map sprite
+// (FUN_00124619: its centre half its height + 2 over the floor), not
+// centred on it.
+void satchel_stands_test() {
+    using retroeng::physics::Triangle;
+    using retroeng::physics::TriangleGrid;
+    constexpr float floor_y = -50.0f;
+    constexpr float extent = 1000.0f;
+    constexpr float height = 24.0f;
+    constexpr float tick = 1.0f / 60.0f;
+    constexpr int satchel = 19;
+
+    const WeaponTable table = WeaponTable::shipped();
+    retroeng::physics::CollisionWorld world;
+    std::vector<Triangle> triangles{
+        Triangle{Vec3{-extent, floor_y, -extent}, Vec3{-extent, floor_y, extent},
+                 Vec3{extent, floor_y, extent}, -1},
+        Triangle{Vec3{-extent, floor_y, -extent}, Vec3{extent, floor_y, extent},
+                 Vec3{extent, floor_y, -extent}, -1}};
+    TriangleGrid floor(std::move(triangles));
+    world.add(floor);
+    WeaponSystem weapons(table, world);
+
+    skynet::weapons::WeaponInput input;
+    input.throw_item = true;
+    input.select_thrown = satchel;
+    const Shooter shooter{Vec3{}, -1.5707963f, 0.0f, Vec3{}};
+    weapons.tick(input, shooter, tick);
+    for (int i = 0; i < 120; ++i) {
+        weapons.tick(skynet::weapons::WeaponInput{}, shooter, tick);
+    }
+    REQUIRE_EQ(static_cast<std::size_t>(1), weapons.projectiles().size());
+
+    WeaponFrame frame;
+    WeaponRenderer::capture(weapons, frame);
+    REQUIRE_EQ(static_cast<std::size_t>(1), frame.projectiles.size());
+    const Vec3 centre =
+        WeaponRenderer::thrown_centre(frame.projectiles[0], height);
+    CHECK(near(floor_y + 2.0f + height / 2.0f, centre.y, 0.5f));
+}
+
 }  // namespace
 
 TEST_SUITE("weapon_renderer") {
@@ -282,6 +324,10 @@ TEST_CASE("weapon_renderer: capture pieces test") {
 
 TEST_CASE("weapon_renderer: capture puffs test") {
     capture_puffs_test();
+}
+
+TEST_CASE("weapon_renderer: satchel stands test") {
+    satchel_stands_test();
 }
 
 }  // TEST_SUITE

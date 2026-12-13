@@ -97,6 +97,8 @@ void DmGame::unhook_session() {
     session_.deathmatch_hooks.level_blast = nullptr;
     session_.end_deathmatch();
     session_.player().class_speed = 1.0f;
+    session_.player().head_bob = player::HeadBob::On;
+    session_.player().foot = player::FootRules::Dos;
     // The class's kit stays in the arena.
     session_.weapons().inventory().take(
         weapons::WeaponTable::motion_detector);
@@ -553,6 +555,10 @@ void DmGame::local_respawned(const DmSpawn& spawn) {
     session_.soldier().health = DmProtocol::dos_health;
     session_.soldier().armour = 0.0f;
     player.class_speed = DmProtocol::speed_factor(cls, settings().classes);
+    // DOS's network game does not bob the view.
+    player.head_bob = player::HeadBob::Off;
+    // The arena's feet: its bots' meshes are baked for them.
+    player.foot = player::FootRules::Arena;
     // dm_game.gd _apply_local_class: a HUMAN carries the motion detector from
     // every spawn; a TERMINATOR has none.
     if (cls == DmClass::Human) {

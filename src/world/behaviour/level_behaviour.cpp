@@ -591,9 +591,8 @@ Vec3 LevelBehaviour::tick(float dt, const PlayerProbe& player) {
         walk_on(player.floor_owner);
     }
 
-    if (player.use_pressed) {
-        use(player);
-    }
+    // The use key: every 0xEF gate in reach answers it (prox_tick).
+    use_edge_ = player.use_pressed;
 
     light_tick(dt);
     const Vec3 carry = mover_tick(dt, player.feet, player.floor_owner);
@@ -607,25 +606,9 @@ Vec3 LevelBehaviour::tick(float dt, const PlayerProbe& player) {
         paths_.tick(dt, player.feet);
     }
     water_tick();
-    exit_tick(player.feet, player.use_pressed);
+    exit_tick(player.feet);
     armed_.clear();
     return carry;
-}
-
-void LevelBehaviour::use(const PlayerProbe& player) {
-    bool done = false;
-    if (player.aimed_owner >= 0 && spent_.count(player.aimed_owner) == 0 &&
-        map_->try_get_entity_at(player.aimed_owner) != nullptr) {
-        done = triggers_.count(player.aimed_owner) != 0
-                   ? prox_use(player.aimed_owner, player.eye, true)
-                   : activate_prop(player.aimed_owner);
-    }
-
-    if (!done) {
-        use_nearby(player.eye);
-    }
-
-    use_edge_ = true;
 }
 
 bool LevelBehaviour::activate_prop(int off) {
@@ -634,27 +617,6 @@ bool LevelBehaviour::activate_prop(int off) {
     }
     flip(off);
     return true;
-}
-
-void LevelBehaviour::use_nearby(const Vec3& eye) {
-    int best = -1;
-    float best_distance = std::numeric_limits<float>::max();
-    for (const auto& entry : triggers_) {
-        const int off = entry.first;
-        if (spent_.count(off) != 0 || !is_wall_button(off)) {
-            continue;
-        }
-        const float distance = (position_of(off) - eye).length();
-        if (distance > measure(off) || distance >= best_distance) {
-            continue;
-        }
-        best_distance = distance;
-        best = off;
-    }
-
-    if (best >= 0) {
-        prox_use(best, eye, false);
-    }
 }
 
 bool LevelBehaviour::prox_use(int off, const Vec3& eye, bool aimed) {
@@ -667,11 +629,13 @@ bool LevelBehaviour::prox_use(int off, const Vec3& eye, bool aimed) {
 
     const int a = act(off);
     const bool measured = runs(off);
-    if (!is_wall_button(off) && measured && !inside(off, eye)) {
+    if (measured && !inside(off, eye)) {
         return false;
     }
 
-    if ((state(off) & 2) == 0 && !measured) {
+    // Use reaches only a gate with state & 6 of 0 or 6 (v1.01 0x138696):
+    // state bit 2 is the hit's way in (ObjHit 0x139819).
+    if (!measured) {
         return false;
     }
 
@@ -720,7 +684,7 @@ void LevelBehaviour::prox_tick(const Vec3& eye) {
     }
 
     for (int off : prox_) {
-        if (is_wall_button(off) || spent_.count(off) != 0) {
+        if (spent_.count(off) != 0) {
             continue;
         }
         prox_watch(off, eye);
@@ -742,7 +706,10 @@ void LevelBehaviour::prox_watch(int off, const Vec3& eye) {
     const bool here = inside(off, eye);
     const int a = act(off);
     if (a == ActRules::prox_gate) {
-        if (use_edge_ && here && !t.edge_done && chain_exit(off) < 0) {
+        // 0x13868d runs on the enable bit (dispatch 0x139e98), wall button
+        // or not, no aim.
+        if (use_edge_ && here && enabled(off) && !t.edge_done &&
+            chain_exit(off) < 0) {
             flip(off);
             turn_switch(off);
         }
@@ -751,6 +718,17 @@ void LevelBehaviour::prox_watch(int off, const Vec3& eye) {
 
     const bool chain = ActRules::is_prox_chain(a);
     if (chain && !enabled(off)) {
+        return;
+    }
+
+    if (chain) {
+        // 0x138223: every tick its bit is set, in reach flips and clears
+        // the bit; no enter edge (latched is bookkeeping).
+        t.latched = here;
+        if (here) {
+            flip(off);
+            clear_enable(off);
+        }
         return;
     }
 
@@ -768,7 +746,7 @@ void LevelBehaviour::prox_watch(int off, const Vec3& eye) {
 int LevelBehaviour::gate_to_exit(const Vec3& eye) const {
     for (int off : prox_) {
         if (act(off) == ActRules::prox_gate && spent_.count(off) == 0 &&
-            inside(off, eye) && chain_exit(off) >= 0) {
+            enabled(off) && inside(off, eye) && chain_exit(off) >= 0) {
             return off;
         }
     }
@@ -861,7 +839,7 @@ float LevelBehaviour::measure(int off) const {
         case ActRules::prox_chain_b:
             return ActRules::prox_chain_b_radius;
         default:
-            return ActRules::prox_gate_radius + ActRules::player_radius;
+            return ActRules::prox_gate_radius;
     }
 }
 
@@ -886,27 +864,13 @@ bool LevelBehaviour::within(int off, const Vec3& feet) const {
     return std::sqrt(dx * dx + dz * dz) <= ActRules::teleport_touch_radius;
 }
 
-void LevelBehaviour::exit_tick(const Vec3& feet, bool use) {
+void LevelBehaviour::exit_tick(const Vec3& feet) {
+    // A doorway goes only when its chain sets its enable bit (dispatch
+    // 0x139e98, handler 0x138081): neither touch nor the key takes it.
     for (int off : exits_) {
-        const bool here = within(off, feet);
-        if (here && !touching_[off]) {
-            // Touching the doorway arms it (port rule).
-            set_state(off, state(off) | 1);
-        }
-
-        touching_[off] = here;
+        touching_[off] = within(off, feet);
         if (armed_.count(off) != 0) {
-            set_state(off, state(off) | 1);
             fire_exit(off);
-        }
-    }
-
-    // The use key takes an armed doorway the feet touch (activate_teleport).
-    if (use && !exit_taken_) {
-        for (int off : exits_) {
-            if (enabled(off) && within(off, feet) && fire_exit(off)) {
-                break;
-            }
         }
     }
 }
@@ -940,7 +904,6 @@ void LevelBehaviour::exit_refused() {
 
 void LevelBehaviour::flip(int start) {
     std::set<int> visited;
-    const bool by_prox = ActRules::is_prox_chain(act(start));
     std::vector<int> stack;
     stack.push_back(start);
     while (!stack.empty()) {
@@ -952,25 +915,14 @@ void LevelBehaviour::flip(int start) {
 
         const int a = act(off);
         int s = state(off) ^ 1;
-        bool touched_exit = false;
         if (a == ActRules::prox_gate) {
             s |= 1;
-        } else if (by_prox && a == ActRules::exit_act && enabled(off)) {
-            // A doorway armed by the port's touch when a proximity chain
-            // reaches it: the chain is the rise DOS would have fired on
-            // (Godot trigger_runtime.flip).
-            s |= 1;
-            touched_exit = true;
         }
 
         set_state(off, s);
         if ((s & 1) != 0) {
             armed_.insert(off);
             fire(off);
-            if (touched_exit && enabled(off)) {
-                armed_.erase(off);
-                set_state(off, state(off) & ~1);
-            }
         } else if (kind_of(off) == NodeKind::SoundLoop) {
             out_->loop_stop(off);
         }
@@ -1125,8 +1077,16 @@ void LevelBehaviour::mover_watch(int off, MoverState& m, float dt) {
                           (target - m.progress) * m.p.sign, m.p.speed);
     }
 
-    const float step = m.p.speed > 0.0f ? m.p.speed * dt
-                                        : std::numeric_limits<float>::max();
+    float step = m.p.speed > 0.0f ? m.p.speed * dt
+                                  : std::numeric_limits<float>::max();
+    if (m.p.family == MoverFamily::Slide5F) {
+        // 0x1385a0 falls from rest: sqrt(2 g d) on the distance fallen, at
+        // least half a unit (8 sixteenths).
+        const float fallen = m.dir > 0.0f ? m.progress : m.p.span - m.progress;
+        step = std::sqrt(2.0f * ActRules::fall_gravity *
+                         std::max(fallen, ActRules::fall_start)) *
+               dt;
+    }
     m.progress = std::fabs(target - m.progress) <= step
                      ? target
                      : m.progress + ((target - m.progress) > 0.0f ? 1.0f : -1.0f) * step;
@@ -1191,10 +1151,11 @@ void LevelBehaviour::light_tick(float dt) {
         return;
     }
 
+    // Whole DOS frames: the remainder carries over.
     light_clock_ += dt;
-    const bool fx = light_clock_ >= ActRules::light_fx_tick;
+    const bool fx = light_clock_ >= ActRules::light_fx_tick * 0.999f;
     if (fx) {
-        light_clock_ = 0.0f;
+        light_clock_ = std::max(light_clock_ - ActRules::light_fx_tick, 0.0f);
     }
 
     for (auto& entry : lights_) {
@@ -1231,16 +1192,16 @@ void LevelBehaviour::light_watch(int off, LightState& l, bool fx) {
             return;
         }
         l.fx_showing = true;
-        if (a == ActRules::light_strobe || random_->next_double() < 0.5) {
+        if (a == ActRules::light_strobe ||
+            random_->next(ActRules::flicker_roll) > ActRules::flicker_over) {
             l.fx_on = !l.fx_on;
         }
     } else {
-        float f = static_cast<float>(a - 0x0C) / 4.0f;
-        if (a >= 0x10) {
-            f = -f;
-        }
-        l.intensity =
-            std::max(static_cast<int>(l.intensity * (1.0f + f)), 0);
+        // 0x137f72 up, 0x137f47 down: I +- (I * (id - 12) * 64 + 0x80) >> 8,
+        // a 16-bit word; 0x11 and 0x12 go below zero.
+        const int step = (l.intensity * ((a - 0x0C) * 64) + 0x80) >> 8;
+        l.intensity = static_cast<std::int16_t>(
+            a >= 0x10 ? l.intensity - step : l.intensity + step);
         clear_enable(off);
     }
 
@@ -1324,9 +1285,18 @@ bool LevelBehaviour::hit(int off, float damage) {
     bool acted = false;
     const int st = state(off);
     if ((st & 6) != 0) {
-        if (wrecks_.count(off) != 0) {
+        // State 4 answers only the hit that runs the hit points out.
+        const bool runs = (st & 2) != 0 || depleted;
+        if (wrecks_.count(off) != 0 && runs) {
+            // ObjHit (0x139819) flips the wreck's chain on every hit
+            // (ObjFlipLink 0x139caa), then steps the wreck itself.
+            const MapEntity* record = map_->try_get_entity_at(off);
+            const int next = link(off);
+            if (next > 0 && record != nullptr && !record->is_actor()) {
+                flip(next);
+            }
             acted = advance(off);
-        } else if (!was_spent && ((st & 2) != 0 || ((st & 4) != 0 && depleted))) {
+        } else if (wrecks_.count(off) == 0 && !was_spent && runs) {
             flip(off);
             acted = true;
         }

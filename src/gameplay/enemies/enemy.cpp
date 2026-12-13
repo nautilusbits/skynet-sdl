@@ -67,8 +67,10 @@ constexpr std::size_t motion_kind = 27;
 constexpr std::size_t bob_rate = 28;
 constexpr std::size_t bob_step = 29;
 constexpr int bob_kind = 1;
-/// Kind 3, the flying mine: it arms (sound dw31) within dw30 of his eye.
+/// Kind 3, the flying mine: it arms (sound dw31) within dw30 of his eye and
+/// blows within dw29.
 constexpr int mine_kind = 3;
+constexpr std::size_t mine_reach = 29;
 constexpr std::size_t arm_range = 30;
 constexpr std::size_t arm_sound = 31;
 /// The frames a second the bob's per-frame step counts at (DOS's 35).
@@ -77,10 +79,43 @@ constexpr float bob_fps = 35.0f;
 /// over the ground (dw10).
 constexpr std::size_t hover_flags = 26;
 constexpr std::size_t hover_ceiling = 10;
+/// An HK's motion kind (dw26, 0x13cf00 at 0x13cdda); kind 4 bombs: in dw27
+/// of his eye, a roll under dw28, ammo dw32 let go dw30 under it, sound 7.
+constexpr std::size_t hk_motion_kind = 26;
+constexpr int bomb_kind = 4;
+constexpr std::size_t bomb_range = 27;
+constexpr std::size_t bomb_rate = 28;
+constexpr std::size_t bomb_drop = 30;
+constexpr std::size_t bomb_ammo = 32;
+constexpr int bomb_sound = 7;
+/// The bomb's range counts his height an eighth (sar edx, 3).
+constexpr float bomb_height_share = 1.0f / 8.0f;
+/// A CLASSIC HK's flight (0x13cb00, its fields at ESI+0x18 = dw4 on): speed
+/// change (u/s^2), turn cap and turn change (2048 a turn), lowest height over
+/// the ground + 100, climb change (u/s^2), obstacle reach.
+constexpr std::size_t hk_accel = 4;
+constexpr std::size_t hk_turn_max = 5;
+constexpr std::size_t hk_turn_accel = 6;
+constexpr std::size_t hk_floor = 7;
+constexpr std::size_t hk_climb_accel = 8;
+constexpr std::size_t hk_avoid = 9;
+/// The script's target speed (SET 56).
+constexpr int hk_speed_var = 56;
+/// Its climbs (u/s, DOS Y down: 0xfa, 0xfffffed4) and the bands round them.
+constexpr float hk_sink = 250.0f;
+constexpr float hk_climb = 300.0f;
+constexpr float hk_floor_margin = 100.0f;
+constexpr float hk_overlap_climb = 100.0f;
+constexpr float hk_overlap_hold = -50.0f;
+/// The target speed while it climbs or sinks (0x13cd2d).
+constexpr float hk_climbing_speed = 400.0f;
+/// The obstacle probe's second ray: this far under the origin.
+constexpr float hk_belly = 100.0f;
 /// A hover takes the next trail point within this of its own.
 constexpr float trail_reach = 15.0f;
 /// A hover's free step takes the point this many newer, a slid one older, a
-/// blocked one older (0x137728, 0x13770e, 0x1376e1).
+/// blocked one older (0x137728, 0x13770e, 0x1376e1); a walker's free and
+/// slid steps as the hover's (0x13c7df, 0x13c7c5).
 constexpr int free_ahead = 2;
 constexpr int slid_back = 1;
 constexpr int blocked_back = 3;
@@ -142,6 +177,11 @@ RobotId next_robot_id() {
 const PlayerTrail& EnemyContext::trail() const {
     static const PlayerTrail none;
     return none;
+}
+
+void EnemyContext::bomb(Enemy& robot, int ammo_type, const retroeng::Vec3& at) {
+    shoot(robot, ammo_type, at, retroeng::Vec3{0.0f, -1.0f, 0.0f},
+          Enemy::bomb_speed);
 }
 
 retroeng::SimRandom EnemyContext::new_improved_rng() {
@@ -512,10 +552,11 @@ void Enemy::tick(float dt, const std::optional<retroeng::Vec3>& player) {
     settle();
 
     if (dormant_distance_ > 0.0f) {
-        // State 12 (0x14305e): within sub+2 it wakes as its own type; till
-        // then nothing runs.
+        // State 12 (0x14305e): within sub+2 of his eye (3D, 0x13bf00) it
+        // wakes as its own type; till then nothing runs.
         if (player &&
-            retroeng::distance(position_, *player) <= dormant_distance_) {
+            retroeng::distance(position_, eye_of(*player)) <=
+                dormant_distance_) {
             dormant_distance_ = 0.0f;
             ctx_->woke(*this, *player);
         }
@@ -536,7 +577,7 @@ void Enemy::tick(float dt, const std::optional<retroeng::Vec3>& player) {
     }
 
     if (brain_ != nullptr) {
-        brain_->update(dt, senses);
+        brain_->update(dt, senses, anim_step(senses.see, player), clock());
         if (brain_->frame_changed()) {
             root_->frame = clamp_frame(*root_, brain_->frame());
         } else if (brain_->anim() == nullptr && root_->model != nullptr &&
@@ -561,7 +602,12 @@ void Enemy::tick(float dt, const std::optional<retroeng::Vec3>& player) {
         update_combat(dt, senses, feet);
     }
 
-    if (state() == 6 && is_kamikaze() && senses.see &&
+    if (ctx_->ai() == RobotAi::Classic) {
+        if (mine_blows(feet)) {
+            die();  // ObjHit with its hit points + 1 (0x13cfe0)
+            return;
+        }
+    } else if (state() == 6 && is_kamikaze() && senses.see &&
         retroeng::distance(position_, feet + retroeng::Vec3{0.0f, 40.0f, 0.0f}) <=
             static_cast<float>(type_ != nullptr && type_->near
                                    ? *type_->near
@@ -590,6 +636,8 @@ void Enemy::tick(float dt, const std::optional<retroeng::Vec3>& player) {
             tick_machine(*m, dt, senses, feet);
         }
     }
+
+    drop_bomb(feet);
 
     const formats::AisFire* fire = root_->fire();
     if (fire == nullptr || root_->is_turret()) {
@@ -649,12 +697,39 @@ AisSenses Enemy::sense(const std::optional<retroeng::Vec3>& player) {
     const float dist = flat.length();
     const int angle = dos_angle(flat);
     const int facing = round_to_int(yaw_ / tau * 2048.0f) & 0x7FF;
-    result.see = state() == 2 && !in_engage_range(*player) ? false
-                                                           : perceive(*player);
-    result.distance = dist;
+    if (keeps_sight(*player)) {
+        result.see = perceived_;
+    } else {
+        result.see = state() == 2 && !in_engage_range(*player)
+                         ? false
+                         : perceive(*player);
+    }
+    // CLASSIC: the script's Distance is exact and 3D to his eye (0x12abe9
+    // -> 0x13bf00 -> 0x14d775).
+    const bool classic = ctx_->ai() == RobotAi::Classic;
+    result.distance =
+        classic ? retroeng::distance(eye_of(*player), position_) : dist;
     result.bearing = (angle - facing) & 0x7FF;
+    if (classic) {
+        result.bearing = bearing_3d(eye_of(*player), result.bearing);
+    }
     result.angle = angle;
     return result;
+}
+
+// CLASSIC Bearing (0x12abfd): the angle between the 3D way to his eye and the
+// facing (acos 0x14e8f3, 0..1024), on the side the flat bearing gives
+// (0x13c1f4: 2048 - it to the right).
+int Enemy::bearing_3d(const retroeng::Vec3& eye, int flat_bearing) const {
+    const retroeng::Vec3 to = eye - position_;
+    const float len = to.length();
+    if (len < 1.0f) {
+        return flat_bearing;
+    }
+
+    const float cos = std::clamp(retroeng::dot(to / len, forward()), -1.0f, 1.0f);
+    const int off = round_to_int(std::acos(cos) / pi * 1024.0f);
+    return flat_bearing > 1024 ? (2048 - off) & 0x7FF : off;
 }
 
 bool Enemy::perceive(const retroeng::Vec3& p) {
@@ -671,6 +746,25 @@ bool Enemy::perceive(const retroeng::Vec3& p) {
     perceived_ = dos_distance(p - position_) <= perception_range &&
                  in_cone(p) && line_of_sight(p);
     return perceived_;
+}
+
+// A CLASSIC walker or hover within dw6 of his eye skips the sight test
+// (0x13c62b, 0x137576): seen and alert bits keep their last values.
+bool Enemy::keeps_sight(const retroeng::Vec3& feet) const {
+    if (ctx_->ai() != RobotAi::Classic || (state() != 7 && state() != 6) ||
+        type_ == nullptr || !type_->near) {
+        return false;
+    }
+
+    return retroeng::distance(eye_of(feet), position_) <=
+           static_cast<float>(*type_->near);
+}
+
+ScriptClock Enemy::clock() const {
+    if (ctx_->ai() != RobotAi::Classic) {
+        return ScriptClock::Fixed;
+    }
+    return ctx_->frame_due() ? ScriptClock::DosFrame : ScriptClock::NoFrame;
 }
 
 bool Enemy::look_due(int count) const {
@@ -736,14 +830,19 @@ bool Enemy::line_of_sight(const retroeng::Vec3& player_feet) {
     // A hung gun's eye is under it. A turret looks from 0xF over its record
     // too (0x13c4da): from a soldier's eye over it, MAP.283's cannons hung
     // under a ledge looked through the ledge and never fired (#89).
+    // A CLASSIC walker looks from 0xF over its origin at his eye (0x13c64e
+    // undoes the eye offset it added).
     const bool hover = state() == 6;
-    const bool low_eye = hover || state() == 2;
+    const bool walker = state() == 7 && ctx_->ai() == RobotAi::Classic;
+    const bool low_eye = hover || walker || state() == 2;
     const retroeng::Vec3 from =
         position_ + root_tilt_.transform_direction(retroeng::Vec3{
                         0.0f, low_eye ? segment_eye : eye_height, 0.0f});
-    const retroeng::Vec3 to =
-        player_feet +
-        retroeng::Vec3{0.0f, hover ? hover_look : aim_height, 0.0f} - from;
+    const retroeng::Vec3 target =
+        walker ? eye_of(player_feet)
+               : player_feet + retroeng::Vec3{
+                                   0.0f, hover ? hover_look : aim_height, 0.0f};
+    const retroeng::Vec3 to = target - from;
     const float d = to.length();
     retroeng::physics::Hit hit;
     return d < 1.0f || !ctx_->world().raycast(from, to / d, d - 1.0f, hit);
@@ -764,9 +863,13 @@ void Enemy::move(float dt, const AisSenses& senses,
         return;
     }
 
-    // DOS never roams (#57): an HK steers at the soldier unseen too
-    // (0x13cb5e), a tank by its script alone (0x13d100), a walker by its
-    // trail point (0x13c600).
+    if (state() == 9) {
+        move_hk(dt, player);
+        return;
+    }
+
+    // DOS never roams (#57): a tank goes by its script alone (0x13d100), a
+    // walker by its trail point (0x13c600).
     retroeng::Vec3 target = player;
     WalkerGait walk = WalkerGait::Follow;
     if (state() == 7) {
@@ -787,11 +890,6 @@ void Enemy::move(float dt, const AisSenses& senses,
             speed = static_cast<float>(brain_->var(
                 48, type_ != nullptr && type_->speed ? *type_->speed : 0));
         }
-    } else if (state() == 9 && brain_ != nullptr) {
-        speed = static_cast<float>(brain_->var(
-            56, type_ != nullptr && type_->forward_speed
-                    ? *type_->forward_speed
-                    : 400));
     }
 
     yaw_ = wrap(approach(yaw_, want_yaw, turn_rate_ * dt));
@@ -806,8 +904,8 @@ void Enemy::move(float dt, const AisSenses& senses,
     const float near = type_ != nullptr && type_->near
                            ? static_cast<float>(*type_->near)
                            : 100.0f;
-    if ((state() == 13 && speed < 0.0f) || state() == 9) {
-        moving = true;  // hovers never park: they overfly
+    if (state() == 13 && speed < 0.0f) {
+        moving = true;
     } else if (state() == 7) {
         // Its near test is to the soldier (0x13c62b).
         moving = moving && walk == WalkerGait::Follow;
@@ -819,47 +917,26 @@ void Enemy::move(float dt, const AisSenses& senses,
     if (moving && std::fabs(speed) > 0.5f) {
         const retroeng::Vec3 fwd = mine_way(see, to);
         const retroeng::Vec3 step = fwd * speed * dt;
-        const bool ground_bound = state() != 9 && !is_flying_;
-        if (path_blocked(step) ||
-            (ground_bound && (too_steep(fwd) || drop_ahead(fwd) ||
-                              !floor_at(position_ + step)))) {
+        const bool ground_bound = !is_flying_;
+        const bool wall = path_blocked(step);
+        if (state() == 7 && wall && walker_slide(step)) {
+            trail_moved(WalkerStep::Slid);
+        } else if (wall ||
+                   (ground_bound && (too_steep(fwd) || drop_ahead(fwd) ||
+                                     !floor_at(position_ + step)))) {
             blocked_ = true;
-            if (state() == 9) {
-                yaw_ = wrap(yaw_ + 1.2f * dt);
-            } else if (state() == 7) {
+            if (state() == 7) {
                 trail_blocked();
             }
         } else {
             position_ += step;
+            if (state() == 7) {
+                trail_moved(WalkerStep::Free);
+            }
         }
     }
 
-    if (state() == 9) {
-        const float min_alt = std::max(
-            static_cast<float>(type_ != nullptr && type_->altitude
-                                   ? *type_->altitude
-                                   : 384) -
-                100.0f,
-            flyer_min_alt);
-        const float reach = std::max(
-            static_cast<float>(type_ != nullptr && type_->avoid_radius
-                                   ? *type_->avoid_radius
-                                   : 400),
-            flyer_lookahead);
-        float floor = surface_at(position_);
-        for (float f : {0.34f, 0.67f, 1.0f}) {
-            floor = std::max(floor, surface_at(position_ + forward() * (reach * f)));
-        }
-
-        const float want_y = std::max(player.y + 31.0f, floor + min_alt);
-        const float dy = want_y - position_.y;
-        const bool urgent = position_.y < floor + min_alt * 0.5f;
-        const float vmax =
-            (dy > 0.0f ? flyer_climb_speed * (urgent ? 3.0f : 1.0f)
-                       : flyer_sink_speed) *
-            dt;
-        position_.y += std::clamp(dy, -vmax, vmax);
-    } else if (is_flying_ && !(state() == 6 && is_kamikaze() && see)) {
+    if (is_flying_ && !(state() == 6 && is_kamikaze() && see)) {
         position_.y += std::clamp(hover_need(), -flyer_sink_speed * dt,
                                   flyer_climb_speed * dt);
     } else if (!is_flying_) {
@@ -874,8 +951,6 @@ void Enemy::move(float dt, const AisSenses& senses,
 //   no point held, unseen (0x13c663) -> stand, face him (0x13c810)
 //   no point held, seen -> take the newest (0x13b7b6; none: stand, face him)
 //   point held -> walk at it, no sight test; within 25 the next (0x13b817)
-// Deviation: the 25 is flat here; DOS measures 3D from its origin to the
-// point lifted by dw5's y.
 Enemy::WalkerGait Enemy::walker_goal(bool see, const retroeng::Vec3& player,
                                      retroeng::Vec3& target) {
     const PlayerTrail& trail = ctx_->trail();
@@ -883,7 +958,7 @@ Enemy::WalkerGait Enemy::walker_goal(bool see, const retroeng::Vec3& player,
     const float near = type_ != nullptr && type_->near
                            ? static_cast<float>(*type_->near)
                            : 0.0f;
-    const retroeng::Vec3 eye = player + retroeng::Vec3{0.0f, dos_eye, 0.0f};
+    const retroeng::Vec3 eye = eye_of(player);
     if (retroeng::distance(eye, position_) <= near) {
         if (trail.ready() && trail.head() != 0) {
             node_ = trail.head();
@@ -907,7 +982,12 @@ Enemy::WalkerGait Enemy::walker_goal(bool see, const retroeng::Vec3& player,
         node_stamp_ = trail.stamp(trail.head());
     }
 
-    const retroeng::Vec3 way = flat(trail.at(node_) - position_);
+    // 3D from its origin to the point lifted by dw5's |y| (0x13c69b).
+    const float lift = type_ != nullptr && type_->shape_height
+                           ? std::fabs(static_cast<float>(*type_->shape_height))
+                           : 0.0f;
+    const retroeng::Vec3 way =
+        trail.at(node_) + retroeng::Vec3{0.0f, lift, 0.0f} - position_;
     if (way.length() <= walker_reach) {
         const int next = trail.ahead(node_, node_stamp_, 1);
         if (next >= 0) {
@@ -920,14 +1000,92 @@ Enemy::WalkerGait Enemy::walker_goal(bool see, const retroeng::Vec3& player,
     return WalkerGait::Follow;
 }
 
+// A CLASSIC walker standing this tick (walker_goal's Stand: near him, or
+// unseen with no trail point) holds its frame: 0x13c810 skips the anim step
+// (0x137d8b) and the frame sounds (0x137db1). An ambush neither walks on the
+// spot nor is heard (#100).
+AnimStep Enemy::anim_step(bool see,
+                          const std::optional<retroeng::Vec3>& player) const {
+    if (ctx_->ai() != RobotAi::Classic || state() != 7 || !player) {
+        return AnimStep::Run;
+    }
+
+    const float near = type_ != nullptr && type_->near
+                           ? static_cast<float>(*type_->near)
+                           : 0.0f;
+    const retroeng::Vec3 eye = eye_of(*player);
+    if (retroeng::distance(eye, position_) <= near) {
+        return AnimStep::Hold;
+    }
+
+    if (node_ != 0) {
+        return AnimStep::Run;
+    }
+
+    const PlayerTrail& trail = ctx_->trail();
+    return see && trail.ready() && trail.head() != 0 ? AnimStep::Run
+                                                      : AnimStep::Hold;
+}
+
 // A blocked walker (0x13c766): none held, the newest; else 3 points back
-// (0x13b7d8), none: it lets go. Not ported: the slide's contact codes 4/5
-// (0x13c7ac).
+// (0x13b7d8), none: it lets go.
 void Enemy::trail_blocked() {
     const PlayerTrail& trail = ctx_->trail();
     node_ = node_ == 0 ? trail.head()
                        : std::max(trail.back(node_, node_stamp_, 3), 0);
     node_stamp_ = node_ != 0 ? trail.stamp(node_) : 0;
+}
+
+// A walker's step moves its trail point (the move codes of 0x13b35e,
+// 0x13c7ac): free (4) the point 2 newer, so it cuts across his way (0x13c7df);
+// slid along a wall (5) the one older (0x13c7c5).
+void Enemy::trail_moved(WalkerStep how) {
+    if (node_ == 0) {
+        return;
+    }
+
+    const PlayerTrail& trail = ctx_->trail();
+    const int next = how == WalkerStep::Free
+                         ? trail.ahead(node_, node_stamp_, free_ahead)
+                         : trail.back(node_, node_stamp_, slid_back);
+    if (next >= 0) {
+        node_ = next;
+        node_stamp_ = trail.stamp(next);
+    }
+}
+
+// A walker that meets a wall turns its step along it at the same length, as
+// 0x13b35e turns the hover's (0x13b4a2), and rounds the corner. False when
+// the turned step is blocked too or has no floor.
+bool Enemy::walker_slide(const retroeng::Vec3& step) {
+    const retroeng::Vec3 from = position_ + retroeng::Vec3{0.0f, 60.0f, 0.0f};
+    const float len = step.length();
+    retroeng::physics::Hit hit;
+    if (len < 1e-4f || !cast(from, from + step / len * (len + 40.0f), hit)) {
+        return false;
+    }
+
+    retroeng::Vec3 normal = hit.normal;
+    normal.y = 0.0f;
+    if (normal.length() < 1e-3f) {
+        return false;
+    }
+
+    normal = retroeng::normalize(normal);
+    retroeng::Vec3 along = step - normal * retroeng::dot(step, normal);
+    if (along.length() < min_slide) {
+        return false;
+    }
+
+    along = retroeng::normalize(along) * len;
+    const retroeng::Vec3 fwd = retroeng::normalize(along);
+    if (path_blocked(along) || too_steep(fwd) || drop_ahead(fwd) ||
+        !floor_at(position_ + along)) {
+        return false;
+    }
+
+    position_ += along;
+    return true;
 }
 
 bool Enemy::cast(const retroeng::Vec3& from, const retroeng::Vec3& to,
@@ -1023,7 +1181,7 @@ float Enemy::floor_under(const retroeng::Vec3& at) {
 // too); when no next point exists DOS flies at a stale register, the port
 // keeps its point.
 void Enemy::move_hover(float dt, bool see, const retroeng::Vec3& player) {
-    const retroeng::Vec3 eye = player + retroeng::Vec3{0.0f, dos_eye, 0.0f};
+    const retroeng::Vec3 eye = eye_of(player);
     const retroeng::Vec3 to = eye - position_;
     yaw_ = wrap(approach(yaw_, std::atan2(-to.x, -to.z), turn_rate_ * dt));
     blocked_ = false;
@@ -1036,6 +1194,96 @@ void Enemy::move_hover(float dt, bool see, const retroeng::Vec3& player) {
 
     // 0x137738: what its point holds now.
     node_stamp_ = node_ != 0 ? ctx_->trail().stamp(node_) : 0;
+}
+
+// CLASSIC HK (state 9, v1.01 0x13cb00). It never steers straight at him:
+//   on along its facing at its speed now (0x138868)
+//   yaw += rate; rate += dw6 toward his bearing, capped at dw5, never braked:
+//     it overshoots and comes round again, circling and passing over him
+//   vertical: 250 toward his eye (0xd49b8); outdoors under dw7 - 100 over
+//     the ground 300 up (0x14575d); else the level in dw9's reach
+//     (0x13a95d/0x13ad2e): over 100 deep 300 up, over -50 hold; the climb
+//     reaches it at dw8
+//   speed reaches the script's var 56 at dw4; climbing caps var 56 to 400
+// The ground check runs outdoors only ([0x54c96] == 1). Deviations: it
+// counts the level under it; the reach is probed along its way, not as a
+// sphere round it; it never goes through a wall (DOS just moves it,
+// 0x13c5c0); no bank (0x13cdea).
+void Enemy::move_hk(float dt, const retroeng::Vec3& player) {
+    const auto param = [this](std::size_t i) {
+        return type_ != nullptr && type_->params.size() > i
+                   ? static_cast<float>(type_->params[i])
+                   : 0.0f;
+    };
+    constexpr float dos_angle_rad = tau / 2048.0f;
+
+    blocked_ = false;
+    const retroeng::Vec3 step = forward() * (hk_speed_ * dt);
+    if (path_blocked(step)) {
+        blocked_ = true;
+    } else {
+        position_ += step;
+    }
+
+    // The turn: last tick's rate, then the rate gains toward his bearing.
+    const retroeng::Vec3 to = player - position_;
+    const float bearing = wrap(std::atan2(-to.x, -to.z) - yaw_);
+    yaw_ = wrap(yaw_ + hk_turn_ * dt);
+    const float cap = param(hk_turn_max) * dos_angle_rad;
+    const float gain = param(hk_turn_accel) * dos_angle_rad * dt;
+    hk_turn_ = std::clamp(hk_turn_ + (bearing < 0.0f ? -gain : gain), -cap, cap);
+
+    float want = eye_of(player).y > position_.y ? hk_sink : -hk_sink;
+    const float height = position_.y - surface_at(position_);
+    const std::optional<float> overlap = hk_overlap(param(hk_avoid));
+    if (ctx_->outdoor() && param(hk_floor) - height > hk_floor_margin) {
+        want = hk_climb;
+    } else if (overlap && *overlap > hk_overlap_climb) {
+        want = hk_climb;
+    } else if (overlap && *overlap > hk_overlap_hold) {
+        want = 0.0f;
+    }
+
+    const float climb_step = param(hk_climb_accel) * dt;
+    hk_climb_ += std::clamp(want - hk_climb_, -climb_step, climb_step);
+    position_.y += hk_climb_ * dt;
+
+    // Climbing, the cap is written into var 56 itself (0x13cd2d): it holds
+    // till the script's next SET 56.
+    if (hk_climb_ != 0.0f && brain_ != nullptr && brain_->has_var(hk_speed_var)) {
+        const int cap = static_cast<int>(hk_climbing_speed);
+        brain_->set_var(hk_speed_var,
+                        std::clamp(brain_->var(hk_speed_var, 0), -cap, cap));
+    }
+    const float target = brain_ != nullptr
+                             ? static_cast<float>(brain_->var(hk_speed_var, 0))
+                             : 0.0f;
+
+    const float speed_step = param(hk_accel) * dt;
+    hk_speed_ += std::clamp(target - hk_speed_, -speed_step, speed_step);
+}
+
+std::optional<float> Enemy::hk_overlap(float reach) {
+    if (reach <= 0.0f) {
+        return std::nullopt;
+    }
+
+    // Along its way (backward when it backs off), at its origin and its
+    // belly.
+    const retroeng::Vec3 way = forward() * (hk_speed_ < 0.0f ? -1.0f : 1.0f);
+    std::optional<float> deepest;
+    for (const float drop : {0.0f, hk_belly}) {
+        const retroeng::Vec3 from =
+            position_ - retroeng::Vec3{0.0f, drop, 0.0f};
+        retroeng::physics::Hit hit;
+        if (!cast(from, from + way * reach, hit)) {
+            continue;
+        }
+
+        const float depth = reach - retroeng::distance(from, hit.point);
+        deepest = std::max(deepest.value_or(depth), depth);
+    }
+    return deepest;
 }
 
 bool Enemy::step_hover(float dt, bool see) {
@@ -1168,7 +1416,7 @@ void Enemy::arm(const retroeng::Vec3& feet) {
         return;
     }
 
-    const retroeng::Vec3 eye = feet + retroeng::Vec3{0.0f, dos_eye, 0.0f};
+    const retroeng::Vec3 eye = eye_of(feet);
     if (retroeng::distance(eye, position_) >
         static_cast<float>(type_->params[arm_range])) {
         return;
@@ -1177,6 +1425,20 @@ void Enemy::arm(const retroeng::Vec3& feet) {
     armed_ = true;
     alert_ = true;
     ctx_->sound(type_->params[arm_sound], position_, AisSoundSource::Script);
+}
+
+// Motion kind 3 (0x13cf8d), every frame: sounds and alerts within dw30 (arm),
+// then within dw29 of his eye it blows. No sight test, no gun check.
+bool Enemy::mine_blows(const retroeng::Vec3& feet) {
+    if (state() != 6 || type_ == nullptr ||
+        type_->params.size() <= arm_sound ||
+        type_->params[motion_kind] != mine_kind) {
+        return false;
+    }
+
+    arm(feet);
+    return retroeng::distance(eye_of(feet), position_) <=
+           static_cast<float>(type_->params[mine_reach]);
 }
 
 bool Enemy::path_blocked(const retroeng::Vec3& step) {
@@ -1437,7 +1699,7 @@ void Enemy::aim(EnemyPart& segment, float dt, bool see,
 void Enemy::tick_machine(EnemyPart& segment, float dt, const AisSenses& senses,
                          const retroeng::Vec3& player) {
     AisBrain& brain = *segment.brain;
-    brain.update(dt, senses);
+    brain.update(dt, senses, AnimStep::Run, clock());
     if (brain.frame_changed()) {
         segment.frame = clamp_frame(segment, brain.frame());
     }
@@ -1475,10 +1737,15 @@ void Enemy::try_fire(EnemyPart& part, const formats::AisFire& fire, float dt,
         return;
     }
 
-    // The target: the eye (0xd49b4); a walker's 18 under it ([0x8de9] / 2).
-    const float eye = state() == 7 && &part == root_.get()
-                          ? dos_eye - walker_aim_drop
-                          : dos_eye;
+    // The target: the eye (0xd49b4); a walker's [0x8de9] / 2 under it (18
+    // standing). CLASSIC follows his eye as it stands (crouched: 35, 8).
+    const bool classic = ctx_->ai() == RobotAi::Classic;
+    const float eye_y = classic ? ctx_->player_eye() : dos_eye;
+    const float drop = classic
+                           ? static_cast<float>((static_cast<int>(eye_y) >> 1) >> 1)
+                           : walker_aim_drop;
+    const float eye =
+        state() == 7 && &part == root_.get() ? eye_y - drop : eye_y;
     const retroeng::Vec3 aim = player + retroeng::Vec3{0.0f, eye, 0.0f};
     const retroeng::Vec3 to = aim - part.world.translation();
     const float dist = to.length();
@@ -1520,11 +1787,7 @@ void Enemy::try_fire(EnemyPart& part, const formats::AisFire& fire, float dt,
         return;
     }
 
-    const std::int64_t factor =
-        static_cast<std::int64_t>(ctx_->difficulty().enemy_fire * fixed1);
-    const int chance = static_cast<int>(
-        (static_cast<std::int64_t>(fire.rate) * factor + 0x8000) >> 16);
-    if (ctx_->rng().next(roll_range) >= chance) {
+    if (!fire_roll(fire.rate)) {
         return;
     }
 
@@ -1535,6 +1798,39 @@ void Enemy::try_fire(EnemyPart& part, const formats::AisFire& fire, float dt,
     ctx_->shoot(*this, fire.ammo,
                 muzzle + dir * static_cast<float>(r + (r >> 4)), dir,
                 std::fabs(static_cast<float>(fire.speed)));
+}
+
+bool Enemy::fire_roll(int rate) {
+    const std::int64_t factor =
+        static_cast<std::int64_t>(ctx_->difficulty().enemy_fire * fixed1);
+    const int chance = static_cast<int>(
+        (static_cast<std::int64_t>(rate) * factor + 0x8000) >> 16);
+    return ctx_->rng().next(roll_range) < chance;
+}
+
+// The bomber's motion kind 4 (0x13cfe8), once a DOS frame: within dw27 of
+// his eye (exact, 0x14d775), his height counted an eighth, a roll under dw28 lets ammo dw32 go
+// dw30 under it (0x122f64), then sound 7. No sight test (#97).
+void Enemy::drop_bomb(const retroeng::Vec3& feet) {
+    if (state() != 9 || type_ == nullptr ||
+        type_->params.size() <= bomb_ammo ||
+        type_->params[hk_motion_kind] != bomb_kind || ctx_->hold_fire() ||
+        !ctx_->frame_due()) {
+        return;
+    }
+
+    retroeng::Vec3 to = eye_of(feet) - position_;
+    to.y *= bomb_height_share;
+    if (to.length() > static_cast<float>(type_->params[bomb_range]) ||
+        !fire_roll(type_->params[bomb_rate])) {
+        return;
+    }
+
+    const float drop = static_cast<float>(type_->params[bomb_drop]);
+    ctx_->bomb(*this, type_->params[bomb_ammo],
+               position_ - retroeng::Vec3{0.0f, drop, 0.0f});
+    ctx_->sound(bomb_sound, position_, AisSoundSource::Script);
+    ++shots_fired_;
 }
 
 bool Enemy::is_kamikaze() {

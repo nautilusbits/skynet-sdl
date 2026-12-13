@@ -80,16 +80,18 @@ struct WeaponRow {
     int select_sound = 0;
     int dry_sound = 0;
     int flags = 0;
+    /// +0x20: the view's kick on firing (0x12621e); 0 when a file has none.
+    int recoil = 0;
 
     bool operator==(const WeaponRow& other) const {
         return std::tie(index, view_x, ammo, speed, lift, rate, muzzle_x,
                         muzzle_y, muzzle_z, fire_sound, pool, cost,
-                        select_sound, dry_sound, flags) ==
+                        select_sound, dry_sound, flags, recoil) ==
                std::tie(other.index, other.view_x, other.ammo, other.speed,
                         other.lift, other.rate, other.muzzle_x, other.muzzle_y,
                         other.muzzle_z, other.fire_sound, other.pool,
                         other.cost, other.select_sound, other.dry_sound,
-                        other.flags);
+                        other.flags, other.recoil);
     }
 };
 
@@ -191,7 +193,7 @@ struct MissionEnemies {
     }
 };
 
-/// One pickup item (SKYNET.EXE v1.00 0x35800; docs/game-logic/pickups.md): the
+/// One pickup item (SKYNET.EXE v1.01 0x35800; docs/game-logic/pickups.md): the
 /// sprite (bank << 7 | record), the ammo pool and amount (pool -1 none), the
 /// heal percentage, armour in 1/65536 of the bar, the weapon granted and
 /// selected (-1 none) and the STRINGS.PRS key of its "PICKED UP" line.
@@ -211,7 +213,7 @@ struct ItemRow {
     }
 };
 
-/// One DIFFICULTY setting's multipliers (0x5c210 rows 1, 4, 7): "low", "medium"
+/// One DIFFICULTY setting's multipliers (0x5c510 rows 1, 4, 7): "low", "medium"
 /// or "high".
 struct DifficultyRow {
     std::string level;

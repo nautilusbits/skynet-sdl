@@ -288,11 +288,12 @@ void GameSession::tick(const retroeng::TickInput& input,
 
     hazards_.water(maps_.current(), play(), clock_, dt);
     hazards_.radiation(map_file(), play(), clock_, dt);
+    hazards_.heartbeat(play(), clock_);
     hazards_.free_from_robots();
     {
         const auto player_zone = Prof::zone(GameZones::player);
         player_.step(keys ? input : retroeng::TickInput{}, dt, actions);
-        hazards_.robot_contact(clock_, dt);
+        hazards_.robot_contact(clock_, dt, robots_.ai());
         hazards_.object_contact(map_file(), clock_, dt);
         sounds_.walk(player_, dt);
         if (moved) {
@@ -307,8 +308,11 @@ void GameSession::tick(const retroeng::TickInput& input,
     {
         const auto weapons_zone = Prof::zone(GameZones::weapons);
         weapons_.tick(keys ? weapons_input : weapons::WeaponInput{},
-                      weapons::Shooter{player_.eye_position(), player_.yaw,
-                                       player_.pitch, player_.velocity},
+                      weapons::Shooter{player_.eye_position() +
+                                           retroeng::Vec3{0.0f, player_.bob(),
+                                                          0.0f},
+                                       player_.yaw, player_.pitch,
+                                       player_.velocity},
                       dt);
     }
     scanner_tick();

@@ -8,9 +8,9 @@
 // into the actor's parameter block (flyer target speed 56, tank speed 48, tank
 // heading 44).
 //
-// Deviation (the Godot port's): DOS runs the script once per rendered frame;
-// this runs it at script_hz (12 Hz, the frame rate the scripts' random rolls
-// were tuned for on a 1996 machine), and the animation steps every tick.
+// CLASSIC runs the script once per DOS frame, as DOS does per rendered frame;
+// IMPROVED runs it at script_hz (12 Hz, the Godot port's rate). The animation
+// steps every tick.
 
 #include <cstdint>
 #include <map>
@@ -44,6 +44,14 @@ struct AisSenses {
 /// Where a brain's sound came from: the script's SOUND op or an animation
 /// frame event (servos, steps).
 enum class AisSoundSource { Script, Frame };
+
+/// Whether a tick steps the animation: a standing CLASSIC walker holds its
+/// frame and plays no frame sounds (0x13c810 skips 0x137d8b and 0x137db1).
+enum class AnimStep { Run, Hold };
+
+/// When the script runs: IMPROVED at script_hz (Fixed); CLASSIC once a DOS
+/// frame (0x12aa00), so a tick is DosFrame or NoFrame.
+enum class ScriptClock { Fixed, DosFrame, NoFrame };
 
 class AisBrain {
 public:
@@ -124,6 +132,8 @@ public:
 
     int var(int offset, int fallback) const;
     bool has_var(int offset) const;
+    /// The actor's own code writes a variable (the HK's climb cap on 56).
+    void set_var(int offset, int value);
 
     /// True when any block the script can start loops.
     static bool script_loops(const formats::AisData& ais,
@@ -137,10 +147,12 @@ public:
     int predicate(formats::AisPredicate predicate, int arg,
                   const AisSenses& senses);
 
-    /// One AI tick: steps the animation and, at script_hz, the script (dt 0:
+    /// One AI tick: steps the animation and, by `clock`, the script (dt 0:
     /// the script runs now, the spawn tick). Read frame(), sounds() and
-    /// firing_pose() afterwards.
-    void update(float dt, const AisSenses& senses);
+    /// firing_pose() afterwards. Hold: no step, no frame sounds.
+    void update(float dt, const AisSenses& senses,
+                AnimStep step = AnimStep::Run,
+                ScriptClock clock = ScriptClock::Fixed);
 
     /// Executes ops until one ends the tick (FUN_0012a500).
     void run_script(float dt, const AisSenses& senses);
@@ -153,6 +165,9 @@ private:
     void set_frame(int f);
     void step_anim(float dt);
     bool waits_on_block() const;
+    /// CLASSIC: whether this DOS frame runs the script (the stepper's bit 1
+    /// for walkers and hovers).
+    bool script_frame() const;
 
     const formats::AisData* ais_ = nullptr;
     const std::map<std::uint32_t, formats::AisOp>* ops_ = nullptr;
@@ -164,6 +179,10 @@ private:
     std::vector<int> sounds_;
     std::vector<AisSoundSource> sources_;
     float script_acc_ = 0.0f;
+    ScriptClock clock_ = ScriptClock::Fixed;
+    /// The stepper's bits of the last step (DOS [esi+0x6c]); 1 runs the VM.
+    int step_bits_ = 1;
+    static constexpr int stepper_run = 1;
     float cursor_ = 0.0f;
 
     int type_index_ = -1;

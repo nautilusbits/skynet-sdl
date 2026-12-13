@@ -73,6 +73,7 @@ void WeaponSystem::tick(const WeaponInput& input, const Shooter& shooter,
         const auto zone =
             retroeng::Prof::zone(devtools::GameZones::projectiles);
         step_projectiles(dt);
+        step_blasts(dt);
         pieces.step(dt, world_);
     }
 
@@ -103,6 +104,11 @@ void WeaponSystem::tick(const WeaponInput& input, const Shooter& shooter,
             impacts_.erase(impacts_.begin() + static_cast<std::ptrdiff_t>(i));
         }
     }
+
+    const float kick = recoil_.length();
+    const float back = recoil_return * dt;
+    recoil_ = kick <= back ? retroeng::Vec3::zero()
+                           : recoil_ - recoil_ * (back / kick);
 }
 
 void WeaponSystem::tick_mounted(WeaponMount& gun_mount,
@@ -295,13 +301,7 @@ FireResult WeaponSystem::fire_record(int record, const Shooter& s, bool run,
 
     const Basis b = basis(s.yaw, s.pitch);
     const retroeng::Vec3& fwd = b.forward;
-    if (ammo->is_melee() || record == WeaponTable::pipe) {
-        tell_shot(record, s.eye, fwd);
-
-        melee(s, w, *ammo, fwd);
-        return result;
-    }
-
+    recoil_ = fwd * static_cast<float>(w.recoil);
     const retroeng::Vec3 offset{
         mirror ? -static_cast<float>(w.muzzle_x)
                : static_cast<float>(w.muzzle_x),
@@ -313,18 +313,23 @@ FireResult WeaponSystem::fire_record(int record, const Shooter& s, bool run,
     tell_shot(record, ammo->family == AmmoFamily::Hitscan ? s.eye : muzzle,
               ammo->family == AmmoFamily::Hitscan ? fwd : shot_dir);
 
+    // The pipe's blow flies too: 500 u/s from its muzzle, as far as its
+    // reach (0x123282); no flash.
+    if (ammo->is_melee() || record == WeaponTable::pipe) {
+        tell_shot(record, s.eye, fwd);
+        launch(w, *ammo, muzzle, shot_dir * static_cast<float>(w.speed), false);
+        return result;
+    }
+
     const retroeng::Vec3 flash_at =
         zero_offset ? muzzle_point(s, flash_at_gun, dt) : muzzle;
     // The player's own flash: its light (WeaponRenderer::draws_sprite).
     flash(own_flash_at(s.eye, flash_at, shot_dir), record == 4 ? 26.0f : 18.0f,
           *ammo, EffectKind::OwnFlash);
 
-    if (ammo->family == AmmoFamily::Hitscan) {
-        hitscan(s.eye, fwd, w, *ammo);
-    } else {
-        launch(w, *ammo, muzzle, shot_dir * static_cast<float>(w.speed),
-               run && ammo->follow_camera());
-    }
+    // Every shot flies, bullets too (0x1261b1 -> 0x122f64), at +0x18.
+    launch(w, *ammo, muzzle, shot_dir * static_cast<float>(w.speed),
+           run && ammo->follow_camera());
 
     return result;
 }
@@ -351,8 +356,10 @@ FireResult WeaponSystem::throw_item(const Shooter& s, float dt) {
         fired(thrown, true);
     }
 
-    // DOS 0x1263cc: forward - half the body's down (0x38d88).
+    // DOS 0x1263cc: forward - half the body's down (0x38d88). It sets the
+    // recoil too, to its record's +0x20 (0 for every thrown item).
     const Basis b = basis(s.yaw, s.pitch);
+    recoil_ = b.forward * static_cast<float>(w.recoil);
     const retroeng::Vec3 way = retroeng::normalize(b.forward + b.up * 0.5f);
     const retroeng::Vec3 muzzle = muzzle_point(
         s, retroeng::Vec3{static_cast<float>(w.muzzle_x),
@@ -488,7 +495,7 @@ bool WeaponSystem::trace(const retroeng::Vec3& origin,
     if (Damageable* sphere =
             targets_->ray_spheres(origin, dir, reach, sphere_distance, ignore)) {
         point = origin + dir * sphere_distance;
-        normal = -dir;
+        normal = sphere->hit_normal(origin, dir, reach);
         owner = -1;
         target = sphere;
         found = true;
@@ -517,15 +524,24 @@ bool WeaponSystem::ray_player(const Damageable& player,
         return player.ray(origin, dir, unbounded, distance);
     }
 
-    // The eye 75 over the feet, which his centre stands 38 over.
+    // The eye 75 over the feet (less a crouch), the centre half the body.
+    const float sunk = player.crouch();
     const retroeng::Vec3 eye =
         player.centre() +
         retroeng::Vec3{0.0f,
-                       player::PlayerController::eye_height -
+                       player::PlayerController::eye_height - sunk -
                            player::PlayerController::body_height / 2.0f,
                        0.0f};
+    std::array<float, 3> drops = body_drops;
+    if (sunk > 0.0f) {
+        const float low = player::PlayerController::eye_height - sunk -
+                          crouch_drop_cut;
+        drops[1] = low / 2.0f;
+        drops[2] = low;
+    }
+
     distance = unbounded;
-    for (const float drop : body_drops) {
+    for (const float drop : drops) {
         float d = 0.0f;
         if (DamageTargets::ray_sphere(origin, dir,
                                       eye - retroeng::Vec3{0.0f, drop, 0.0f},
@@ -538,14 +554,23 @@ bool WeaponSystem::ray_player(const Damageable& player,
     return distance < unbounded;
 }
 
-void WeaponSystem::hitscan(const retroeng::Vec3& eye,
-                           const retroeng::Vec3& fwd, const WeaponRecord& w,
-                           const AmmoRecord& ammo) {
-    retroeng::Vec3 at;
-    retroeng::Vec3 normal;
-    int owner = -1;
-    Damageable* target = nullptr;
-    if (!trace(eye, fwd, hitscan_reach, at, normal, owner, target)) {
+void WeaponSystem::bullet_hit(const Projectile& p, const retroeng::Vec3& at,
+                              const retroeng::Vec3& normal, Damageable* target,
+                              int owner) {
+    const AmmoRecord& ammo = p.ammo();
+    const WeaponRecord& w = p.weapon();
+    const retroeng::Vec3 dir = retroeng::normalize(p.velocity);
+    if (ammo.is_melee()) {
+        // The pipe's blow sounds (ammo +0x20, PIPEHIT1) wherever it lands.
+        if (sounds != nullptr) {
+            sounds->play_3d(ammo.impact_sound, at, -3.0f);
+        }
+
+        if (target != nullptr) {
+            strike(*target, ammo.strength(), DamageKind::Melee, at, w, owner);
+        } else {
+            report(ShotReport{w.index, "clang", at, owner, nullptr, 0.0f});
+        }
         return;
     }
 
@@ -555,43 +580,19 @@ void WeaponSystem::hitscan(const retroeng::Vec3& eye,
         report(ShotReport{w.index, "wall", at, owner, nullptr, 0.0f});
     }
 
-    // The puff on a machine too (DOS FUN_0012311f: on anything but the
-    // soldier).
-    add_effect(ammo.impact_bank, at + normal, puff_radius, nullptr,
-               EffectKind::Impact, 1.0f,
-               static_cast<float>(ammo.effect_size) / dos_scale_unit);
-    puff(at, normal, fwd, ammo);
-    spawn_pieces(ammo, at + normal, fwd, normal);
+    // The puff on a machine too, on anything but the soldier.
+    if (target == nullptr || target != player) {
+        add_effect(ammo.impact_bank, at + normal, puff_radius, nullptr,
+                   EffectKind::Impact, 1.0f,
+                   static_cast<float>(ammo.effect_size) / dos_scale_unit);
+        puff(at, normal, dir, ammo);
+    }
+
+    spawn_pieces(ammo, at + normal, dir, normal);
     if (ammo.blasts()) {
-        // DOS's bullets fly as its bolts do: the blast 50 back (0x123433).
-        blast_at(Blast::placement(at, fwd, ground), ammo.strength(), nullptr,
-                 w.index);
-    }
-}
-
-void WeaponSystem::melee(const Shooter& s, const WeaponRecord& w,
-                         const AmmoRecord& ammo, const retroeng::Vec3& fwd) {
-    const float reach = ammo.reach > 0 ? static_cast<float>(ammo.reach) : 120.0f;
-    retroeng::Vec3 at;
-    retroeng::Vec3 normal;
-    int owner = -1;
-    Damageable* target = nullptr;
-    if (!trace(s.eye + fwd * melee_start, fwd, reach, at, normal, owner,
-               target)) {
-        report(ShotReport{w.index, "swing",
-                          s.eye + fwd * (melee_start + reach), -1, nullptr,
-                          0.0f});
-        return;
-    }
-
-    if (sounds != nullptr) {
-        sounds->play_3d(ammo.impact_sound, at, -3.0f);
-    }
-
-    if (target != nullptr) {
-        strike(*target, ammo.strength(), DamageKind::Melee, at, w, owner);
-    } else {
-        report(ShotReport{w.index, "clang", at, owner, nullptr, 0.0f});
+        // The blast 50 back along the flight (0x123433).
+        queue_blast(Blast::placement(at, p.velocity, ground), ammo.strength(),
+                    w.index);
     }
 }
 
@@ -604,38 +605,26 @@ void WeaponSystem::enemy_fire(Damageable& source, const AmmoRecord& ammo,
     }
 
     flash(muzzle, 30.0f, ammo, flash_kind);
-    if (ammo.family == AmmoFamily::Hitscan) {
-        retroeng::Vec3 at;
-        retroeng::Vec3 normal;
-        int owner = -1;
-        Damageable* target = nullptr;
-        if (!trace(muzzle, dir, hitscan_reach, at, normal, owner, target,
-                   &source, true)) {
-            return;
-        }
+    // A robot's bullet flies as the soldier's do (0x122f64).
+    const bool bullet = ammo.family == AmmoFamily::Hitscan;
+    Projectile p(robot_weapon, ammo);
+    p.position = muzzle;
+    p.velocity = dir * (bullet && speed <= 0.0f ? bullet_speed : speed);
+    p.source = &source;
+    projectiles_.push_back(p);
+}
 
-        if (target != nullptr) {
-            strike(*target, ammo.strength(), DamageKind::Direct, at,
-                   robot_weapon, owner);
-        } else {
-            report(ShotReport{-1, "wall", at, owner, nullptr, 0.0f});
-        }
-
-        // The puff on anything but the soldier (DOS FUN_0012311f).
-        if (target != player) {
-            add_effect(ammo.impact_bank, at + normal, puff_radius, nullptr,
-                       EffectKind::Impact, 1.0f,
-                       static_cast<float>(ammo.effect_size) / dos_scale_unit);
-            puff(at, normal, dir, ammo);
-        }
-
-        spawn_pieces(ammo, at + normal, dir, normal);
-        return;
+void WeaponSystem::enemy_drop(Damageable& source, const AmmoRecord& ammo,
+                              const retroeng::Vec3& at,
+                              const retroeng::Vec3& velocity, float fall) {
+    if (sounds != nullptr) {
+        sounds->play_3d(ammo.fire_sound, at, -7.0f);
     }
 
     Projectile p(robot_weapon, ammo);
-    p.position = muzzle;
-    p.velocity = dir * speed;
+    p.position = at;
+    p.velocity = velocity;
+    p.fall = fall;
     p.source = &source;
     projectiles_.push_back(p);
 }
@@ -680,14 +669,16 @@ void WeaponSystem::step_projectiles(float dt) {
             p.launched = p.position;
         }
 
-        // A bolt runs out quietly at its range, a lobbed body goes off where
-        // it is at its time.
-        const bool out = p.lobbed()
-                             ? p.age >= p.ammo().life()
-                             : Projectile::spent(*p.launched, p.position, p.age);
-        if (out) {
-            if (p.lobbed()) {
-                detonate(p, p.position, retroeng::Vec3::unit_y(), nullptr, -1);
+        // Every shot runs out quietly at its range (0x12311f): a lobbed body
+        // has no fuse, ammo +0x18 is only its explosion's light (0x1234b1).
+        // The pipe's blow ends at its reach (+0x24), a swing at the air.
+        const float range = p.ammo().is_melee()
+                                ? static_cast<float>(p.ammo().reach)
+                                : Projectile::flight_range;
+        if (Projectile::spent(*p.launched, p.position, p.age, range)) {
+            if (p.ammo().is_melee()) {
+                report(ShotReport{p.weapon().index, "swing", p.position, -1,
+                                  nullptr, 0.0f});
             }
 
             p.done = true;
@@ -726,6 +717,16 @@ void WeaponSystem::step_projectiles(float dt) {
         if (!trace(p.position, dir, length, at, normal, owner, target, ignore,
                    p.source != nullptr || p.harmless)) {
             p.position += motion;
+            if (i < projectiles_.size()) {
+                projectiles_[i] = p;
+            }
+
+            continue;
+        }
+
+        if (p.ammo().family == AmmoFamily::Hitscan && !p.harmless) {
+            bullet_hit(p, at, normal, target, owner);
+            p.done = true;
             if (i < projectiles_.size()) {
                 projectiles_[i] = p;
             }
@@ -777,6 +778,27 @@ void WeaponSystem::step_projectiles(float dt) {
         projectiles_.end());
 }
 
+void WeaponSystem::queue_blast(const retroeng::Vec3& at, float strength,
+                               int weapon) {
+    queued_.push_back(QueuedBlast{at, strength, weapon, blast_delay});
+}
+
+void WeaponSystem::step_blasts(float dt) {
+    // By index on a copy: a blast's consequences may queue more or clear
+    // the list.
+    for (std::size_t i = 0; i < queued_.size();) {
+        queued_[i].wait -= dt;
+        if (queued_[i].wait > 0.0f) {
+            ++i;
+            continue;
+        }
+
+        const QueuedBlast due = queued_[i];
+        queued_.erase(queued_.begin() + static_cast<std::ptrdiff_t>(i));
+        blast_at(due.at, due.strength, nullptr, due.weapon);
+    }
+}
+
 void WeaponSystem::plant(Projectile& p, const retroeng::Vec3& at,
                          const retroeng::Vec3& normal) {
     // Its explosion is placed now, 50 back along the fall (issue #36: the log
@@ -822,8 +844,8 @@ void WeaponSystem::detonate(Projectile& p, const retroeng::Vec3& at,
     }
 
     if (ammo.blasts() && !p.harmless) {
-        blast_at(blast_at_ ? *blast_at_ : at + normal * 2.0f, ammo.strength(),
-                 nullptr, p.weapon().index);
+        queue_blast(blast_at_ ? *blast_at_ : at + normal * 2.0f,
+                    ammo.strength(), p.weapon().index);
     }
 
     if (sounds != nullptr) {
@@ -1045,7 +1067,9 @@ void WeaponSystem::tell_shot(int record, const retroeng::Vec3& from,
 }
 
 void WeaponSystem::clear() {
+    recoil_ = retroeng::Vec3::zero();
     projectiles_.clear();
+    queued_.clear();
     effects_.clear();
     impacts_.clear();
     puffs_.clear();

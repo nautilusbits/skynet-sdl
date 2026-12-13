@@ -13,18 +13,26 @@
 //  - floors are faces whose normal Y >= cos 40; steeper ones are walls to slide
 //    along, never climbed; a walkable slope, terrain or mesh, is crossed at the
 //    full horizontal speed (DOS re-finds the floor under the feet,
-//    FUN_0012b18c); on a floor the body snaps down up to 150 units;
-//  - a grounded body stopped by a wall tries to step up: rise 80 (then 48, 24,
-//    12), advance, drop onto a walkable floor at least 2 units above the feet;
-//  - crouch drops the eye to 35 at 100 u/s (the body stays);
+//    FUN_0012b18c); on a floor the body follows it down up to 25 units (the
+//    same probe), off a higher ledge it falls; the deathmatch snaps 150;
+//  - a grounded body stopped by a wall tries to step up: rise 25 (then 12),
+//    advance, drop onto a walkable floor at least 2 units above the feet: DOS
+//    walks onto a floor up to 25 over the feet and counts a higher one as a
+//    wall (FUN_0012b18c, 0x12b6aa: cmp edi, -0x19). The deathmatch keeps the
+//    port's 80 (then 48, 24, 12), which its bots' meshes are baked for;
+//  - crouch drops the eye to 35 at 100 u/s; while the eye is not at 75 he
+//    cannot move: every speed is zeroed (FUN_0012ae00), so there is no
+//    crouch-walking (the body stays);
 //  - noclip flies along the view at 3500 u/s (x 2.5 running) through everything.
 // In water the top speeds halve and the acceleration quarters while wading;
 // submerged the gravity drops to 150, the jump to 100 and the mouse look halves
 // (SKYNET.EXE FUN_0012c15d, every frame from FUN_0012ae00).
 //
-// The body is DOS's: three spheres of radius 15 stacked over 76 units (the
-// Godot capsule 11 + 4 margin, height 76). `position` is the feet. Ceilings
-// collide. World axes: Y up, -Z north; yaw is radians about +Y, 0 looking -Z.
+// The body: three spheres of radius 15 stacked over 83 units. DOS's (table
+// 0x38df9) are at 7, 23 and 40 under the eye, reaching 8 over it: 83 over
+// the feet. Its lowest stops 20 over the feet, where the floor probe takes
+// over; here the stack reaches the feet and the 25 step covers that band.
+// `position` is the feet. Ceilings collide. World axes: Y up, -Z north; yaw is radians about +Y, 0 looking -Z.
 
 #include <array>
 #include <optional>
@@ -38,6 +46,13 @@
 namespace skynet::player {
 
 class PlayerController;
+
+/// Whose feet: DOS's campaign soldier, or the port's deathmatch body its bots'
+/// navigation meshes are baked for (a higher step and floor snap).
+enum class FootRules { Dos, Arena };
+
+/// Whether the walk bobs the view (DOS's campaign) or not (its network game).
+enum class HeadBob { On, Off };
 
 /// The game's action ids the soldier reads from a TickInput; -1: not bound.
 struct PlayerActions {
@@ -89,6 +104,10 @@ public:
     static constexpr float fly_speed = 3500.0f;
     static constexpr float fly_run = 2.5f;
     static constexpr float foot_max_slope_degrees = 40.0f;
+    /// DOS's step (0x12b6aa) and the deathmatch's (step_height: its bots'
+    /// meshes).
+    static constexpr float dos_step = 25.0f;
+    static constexpr std::array<float, 2> dos_step_rises{dos_step, 12.0f};
     static constexpr float step_height = 80.0f;
     static constexpr std::array<float, 4> step_rises{step_height, 48.0f, 24.0f,
                                                      12.0f};
@@ -97,6 +116,9 @@ public:
     /// re-find's 25): a jump's 41 reaches a ledge 66 up.
     static constexpr float ledge_rise = 25.0f;
     static constexpr float step_probe = 14.0f;
+    /// How far down a floor is followed: DOS's probe (0x12b6aa), the
+    /// deathmatch's snap.
+    static constexpr float dos_floor_snap = 25.0f;
     static constexpr float floor_snap = 150.0f;
     static constexpr float fall_safe_speed = 396.0f;
     static constexpr float fall_points_per_unit = 1113.0f / 256.0f;
@@ -104,12 +126,17 @@ public:
     static constexpr float key_turn_max = 5.50f;
     static constexpr float key_turn_accel = 12.57f;
     static constexpr float key_look_rate = 3.14f;
+    /// The pitch keys' ramp (FUN_0012ae00): from 0x20 of 2048 a second,
+    /// gaining 0x800 a second, at most 0x400 (180 degrees a second).
+    static constexpr float key_look_start = 0x20 * 3.14159274f / 1024.0f;
+    static constexpr float key_look_accel = 0x800 * 3.14159274f / 1024.0f;
+    static constexpr float key_look_max = 0x400 * 3.14159274f / 1024.0f;
     static constexpr float pitch_max = 1.178f;
     /// Mouse look, radians per unit of TickInput::look_x: DOS's ~0.176 deg per
     /// pixel.
     static constexpr float mouse_radians = 0.176f * 3.14159274f / 180.0f;
     static constexpr float body_radius = 15.0f;
-    static constexpr float body_height = 76.0f;
+    static constexpr float body_height = 83.0f;
     /// How far clear of a surface a move stops.
     static constexpr float skin = 0.25f;
     /// Anti-wedge (fly_camera.gd _track_stuck): this long pushing without
@@ -178,6 +205,15 @@ public:
     /// part of the simulation's state.
     float landed_speed() const noexcept { return landed_speed_; }
 
+    /// DOS's feet in the campaign, the arena's in a deathmatch.
+    FootRules foot = FootRules::Dos;
+    /// The walk's bob of the view and the shot origin (FUN_0012b18c ->
+    /// 0x4d104): on in the campaign, off in a network game.
+    HeadBob head_bob = HeadBob::On;
+    /// The bob now (units, up positive): added to the drawn eye
+    /// (0x117af7) and the shots' origin (0x126296), not the body.
+    float bob() const noexcept { return bob_; }
+
     /// The map's water surface (world Y); null on a dry map.
     std::optional<float> water_surface;
 
@@ -198,12 +234,18 @@ public:
     void step(const retroeng::TickInput& tick, float seconds,
               const PlayerActions& actions);
 
+    /// A blast's shove (0x124b0c): added to the speed; the sideways part lasts
+    /// until he next stands on a floor (0x12bb52), an upward one lifts him off
+    /// it.
+    void push(const retroeng::Vec3& speed);
+
     /// A mover's contact report: the floor under the body (its record, -1 the
     /// ground).
     void set_contact(bool on_floor, int floor_owner = -1,
                      std::optional<retroeng::Vec3> floor_normal = std::nullopt);
 
-    /// The eye and the view between the last two ticks; the mouse
+    /// The eye (bob included) and the view between the last two ticks; the
+    /// mouse
     /// late-latched (#51): the last tick's turn whole and `look`, the motion
     /// the next tick takes, on top.
     PlayerView view(float alpha, retroeng::Vec2 look = {}) const;
@@ -213,6 +255,16 @@ public:
 
 private:
     static constexpr int slide_iterations = 4;
+    /// The bob (FUN_0012b18c): a phase of 2048 a stride gains the forward
+    /// speed x 10 a second while the vertical speed is within 5 (0x500 in
+    /// 8.8); the eye moves sin(phase) x 6.
+    static constexpr float bob_stride = 2048.0f;
+    static constexpr float bob_per_unit = 10.0f;
+    static constexpr float bob_height = 6.0f;
+    static constexpr float bob_still = 5.0f;
+
+    /// One tick of the bob from the speed the legs give.
+    void step_bob(float dt, float forward_speed, float vertical_speed);
 
     static bool held(const retroeng::TickInput& tick, int action);
     static float move_toward(float from, float to, float by);
@@ -242,6 +294,9 @@ private:
     retroeng::physics::SphereBody body_;
     retroeng::Vec3 previous_;
     float previous_eye_ = eye_height;
+    float bob_phase_ = 0.0f;
+    float bob_ = 0.0f;
+    float previous_bob_ = 0.0f;
     float previous_yaw_ = 0.0f;
     float previous_pitch_ = 0.0f;
     // The last tick's mouse turn (drawn whole, not interpolated: #51);
@@ -249,6 +304,7 @@ private:
     float mouse_yaw_ = 0.0f;
     float mouse_pitch_ = 0.0f;
     float turn_ramp_ = 0.0f;
+    float look_ramp_ = 0.0f;
     float stuck_time_ = 0.0f;
     float good_time_ = 0.0f;
     std::optional<retroeng::Vec3> last_good_;
@@ -264,6 +320,8 @@ private:
     /// step stopped.
     std::vector<int> hit_owners_;
     float landed_speed_ = 0.0f;
+    /// A blast's sideways shove, apart from the legs' speed.
+    retroeng::Vec3 shove_;
 };
 
 }  // namespace skynet::player

@@ -67,6 +67,8 @@ struct ProjectilePose {
     AmmoRecord ammo;
     retroeng::Vec3 position;
     retroeng::Vec3 velocity;
+    /// A planted satchel: `position` is its foot on the floor.
+    bool planted = false;
 };
 
 /// What WeaponRenderer draws of a WeaponSystem, copied by
@@ -122,6 +124,11 @@ public:
     /// second). An item sprite (the satchel, dropped, not thrown) does not
     /// tumble.
     float tumble_angle(const AmmoRecord& ammo, std::int64_t animation_ms);
+
+    /// Where a lobbed body `height` tall is drawn from: its position in
+    /// flight; planted, `height` / 2 over its foot, as DOS stands the
+    /// satchel's map sprite (FUN_00124619).
+    static retroeng::Vec3 thrown_centre(const ProjectilePose& p, float height);
 
     /// World units per texel of an effect's sprite whose largest side is
     /// `tex_max`: DOS's own scale in the ORIGINAL look, the port's size

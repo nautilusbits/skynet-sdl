@@ -68,6 +68,10 @@ public:
                         retroeng::physics::CollisionWorld& world);
     /// The last free() found the body in a robot that drove into it.
     bool touched() const noexcept { return touched_; }
+    /// A robot within `reach` of the body at `feet`: its legs or claws get
+    /// at him (IMPROVED, #95).
+    bool reaches(const retroeng::physics::SphereBody& body,
+                 const retroeng::Vec3& feet, float reach);
 
 private:
     /// A segment's triangles where it last stood.

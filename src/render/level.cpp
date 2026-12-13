@@ -40,6 +40,7 @@
 #include "world/lights/emissive_lamps.h"
 #include "render/enhanced/fire_flames.h"
 #include "render/enhanced/look_lighting.h"
+#include "render/enhanced/seam_weld.h"
 #include "render/enhanced/sky_data.h"
 #include "render/enhanced/starry_sky.h"
 #include "render/enhanced/sunset_sky.h"
@@ -607,6 +608,7 @@ Level::Level(retroeng::render::Renderer& renderer, const GameData& data,
 
     build_models(static_robots);
     build_replacements(static_robots);
+    welded_world_ = {};
     build_sprites();
     find_start();
     if (outdoor_ && DuskMaps::contains(number_)) {
@@ -662,6 +664,26 @@ void Level::build_models(bool static_robots) {
 
     world_ = build_buckets(*renderer_, *textures_, palette_, *source,
                            vertex_shade, LevelDraw::World);
+
+    // ENHANCED closes the props' slits (#101); ORIGINAL keeps DOS's mesh.
+    enhanced::SeamWeld::Result seams = enhanced::SeamWeld::weld(block_.world);
+    if (seams.moved == 0) {
+        return;
+    }
+    char text[96];
+    std::snprintf(text, sizeof(text),
+                  "MAP.%03d: %d seam corners welded in the enhanced look",
+                  number_, seams.moved);
+    retroeng::Log::info("Level", text);
+    welded_world_ = std::move(seams.buckets);
+    std::vector<BlockBucket> welded_merged;
+    const std::vector<BlockBucket>* welded = &welded_world_;
+    if (static_robots) {
+        welded_merged = merge(welded_world_, block_.robots);
+        welded = &welded_merged;
+    }
+    world_enhanced_ = build_buckets(*renderer_, *textures_, palette_,
+                                    *welded, vertex_shade, LevelDraw::World);
 }
 
 void Level::prefetch_hd(TextureStore& textures, const MapBlock& block) {
@@ -853,9 +875,12 @@ void Level::build_replacements(bool static_robots) {
     }
 
     int removed = 0;
+    // The welded world when build_models closed seams.
+    const std::vector<BlockBucket>& base =
+        welded_world_.empty() ? block_.world : welded_world_;
     std::vector<BlockBucket> world2;
-    world2.reserve(block_.world.size());
-    for (const BlockBucket& bucket : block_.world) {
+    world2.reserve(base.size());
+    for (const BlockBucket& bucket : base) {
         BlockBucket kept =
             without(bucket, bucket_surface_key(*textures_, bucket), hidden);
         removed += (static_cast<int>(bucket.indices.size()) -
@@ -870,13 +895,15 @@ void Level::build_replacements(bool static_robots) {
         merged = merge(world2, block_.robots);
         buckets = &merged;
     }
-    // Nothing hidden (only dynamic props replaced): the DOS world mesh serves
-    // both looks.
-    world_enhanced_ =
-        removed == 0
-            ? world_
-            : build_buckets(*renderer_, *textures_, palette_, *buckets,
-                            shading_ != nullptr, LevelDraw::World);
+    // Nothing hidden (only dynamic props replaced): the welded world mesh
+    // serves, else the DOS one serves both looks.
+    if (removed > 0) {
+        world_enhanced_ = build_buckets(*renderer_, *textures_, palette_,
+                                        *buckets, shading_ != nullptr,
+                                        LevelDraw::World);
+    } else if (!world_enhanced_) {
+        world_enhanced_ = world_;
+    }
     hidden_triangles_ = removed;
 
     int built_models = 0;
@@ -1460,8 +1487,8 @@ void Level::draw(const LevelFrame& frame, const Vec3& eye,
     if (hide_solids) {
         // The editor's FLAT look draws them.
     } else if (enhanced_ && world_enhanced_) {
-        // The enhanced look with replacement models: the world without the
-        // static props they replace.
+        // The enhanced look with replacement models or welded seams: the
+        // world without the static props they replace.
         frame_parts(enhanced_set_, enhanced_items_, *world_enhanced_, time);
         draw_replacements();
         enhanced_set_.draw();

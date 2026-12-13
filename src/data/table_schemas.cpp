@@ -504,6 +504,7 @@ const TableSchema<std::vector<WeaponRow>>& weapons() {
                 value.select_sound = read_int(row, "selectSound");
                 value.dry_sound = read_int(row, "drySound");
                 value.flags = read_int(row, "flags");
+                value.recoil = read_optional_int(row, "recoil").value_or(0);
                 return value;
             },
             [](const WeaponRow& value) {
@@ -523,6 +524,7 @@ const TableSchema<std::vector<WeaponRow>>& weapons() {
                 row.add("selectSound", value.select_sound);
                 row.add("drySound", value.dry_sound);
                 row.add("flags", value.flags);
+                row.add("recoil", value.recoil);
                 return row;
             },
             [](const WeaponRow& value) { return value.index; });

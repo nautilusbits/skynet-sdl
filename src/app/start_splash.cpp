@@ -1,5 +1,7 @@
 #include "app/start_splash.h"
 
+#include <stdexcept>
+
 #include "retroeng/core/log.h"
 #include "retroeng/core/log_header.h"
 #include "retroeng/platform/splash_window.h"
@@ -45,34 +47,87 @@ void StartSplash::open(formats::GameData& data, Window& window) {
         return;
     }
 
+    up_.store(true);
     status("Starting the renderer...");
 }
 
 void StartSplash::status(const std::string& status) {
-    if (!splash_) {
+    if (up_.load()) {
+        Log::info("App", "Splash: " + status);
+    }
+    if (defer(status, LinePump::Skip)) {
         return;
     }
 
-    splash_->set_status(status);
-    Log::info("App", "Splash: " + status);
+    show(status, LinePump::Skip);
 }
 
 void StartSplash::line(const std::string& text) {
-    if (splash_) {
-        splash_->set_status(text);
+    if (defer(text, LinePump::Skip)) {
+        return;
     }
+
+    show(text, LinePump::Skip);
 }
 
 void StartSplash::count(const std::string& text) {
+    if (defer(text, LinePump::Now)) {
+        return;
+    }
+
+    show(text, LinePump::Now);
+}
+
+bool StartSplash::defer(const std::string& text, LinePump pump) {
+    if (std::this_thread::get_id() == main_) {
+        return false;
+    }
+
+    // The last line wins; a count's pump stays asked for.
+    std::lock_guard<std::mutex> lock(pending_mutex_);
+    if (pending_.has_value() && pending_->pump == LinePump::Now) {
+        pump = LinePump::Now;
+    }
+    pending_ = Pending{text, pump};
+    return true;
+}
+
+void StartSplash::show(const std::string& text, LinePump pump) {
+    assert_main();
+    shown_ = text;
     if (!splash_) {
         return;
     }
 
     splash_->set_status(text);
-    splash_->pump();
+    if (pump == LinePump::Now) {
+        splash_->pump();
+    }
+}
+
+void StartSplash::show_pending() {
+    std::optional<Pending> pending;
+    {
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        pending.swap(pending_);
+    }
+    if (pending.has_value()) {
+        show(pending->text, pending->pump);
+    }
+}
+
+void StartSplash::assert_main() const {
+#ifndef NDEBUG
+    // The engine's ThreadGuard is compiled away in a release SDK: own check.
+    if (std::this_thread::get_id() != main_) {
+        throw std::logic_error("StartSplash used off the main thread");
+    }
+#endif
 }
 
 void StartSplash::presented(Window& window) {
+    assert_main();
+    show_pending();
     if (!splash_) {
         return;
     }
@@ -84,6 +139,7 @@ void StartSplash::presented(Window& window) {
             return;
         }
 
+        up_.store(false);
         splash_->close();
         splash_.reset();
         Log::info("App", "Splash: closed");

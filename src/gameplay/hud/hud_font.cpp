@@ -32,6 +32,41 @@ int hi_res_font(int font) {
     }
 }
 
+std::string dos_utf8(std::string_view dos) {
+    // Latin-1 to UTF-8 (RFC 3629): ASCII stays, the rest takes two bytes,
+    // e.g. 0x8F -> C2 8F.
+    constexpr unsigned ascii_end = 0x80;
+    constexpr unsigned lead_two = 0xC0;
+    constexpr unsigned trail = 0x80;
+    constexpr unsigned trail_bits = 0x3F;
+    constexpr int trail_shift = 6;
+
+    std::string utf8;
+    utf8.reserve(dos.size() * 2);
+    for (const char c : dos) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < ascii_end) {
+            utf8.push_back(c);
+            continue;
+        }
+
+        utf8.push_back(static_cast<char>(lead_two | (byte >> trail_shift)));
+        utf8.push_back(static_cast<char>(trail | (byte & trail_bits)));
+    }
+    return utf8;
+}
+
+std::string font_text(std::string_view text, TextOrigin origin) {
+    if (origin == TextOrigin::utf8) {
+        return std::string(text);
+    }
+    return dos_utf8(text);
+}
+
+int dos_advance(const retroeng::render::BitmapFont& font, char c) {
+    return font.advance(static_cast<unsigned char>(c));
+}
+
 retroeng::render::BitmapFont from_fnt(const formats::FntFont& fnt) {
     std::vector<retroeng::render::BitmapGlyphSource> glyphs;
     glyphs.reserve(static_cast<std::size_t>(formats::FntFont::glyph_count));

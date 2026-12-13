@@ -31,10 +31,12 @@
 #include "gameplay/campaign/pickup_table.h"
 #include "gameplay/campaign/play_script.h"
 #include "gameplay/campaign/save_game.h"
+#include "gameplay/player/player_controller.h"
 #include "gameplay/player/player_start.h"
 #include "gameplay/vehicles/vehicle_guns.h"
 #include "gameplay/vehicles/vehicle_rig.h"
 #include "gameplay/weapons/inventory.h"
+#include "world/behaviour/act_rules.h"
 
 namespace skynet_tests {
 
@@ -286,6 +288,26 @@ void play_script_parses_steps() {
 
 /// The installed game's own data, when SKYNET_TEST_DATA names its folder
 /// (skipped otherwise).
+/// The 0xEF gate whose chain reaches doorway `exit`, -1 none: DOS takes a
+/// doorway only on its chain's rise (v1.01 0x138081, dispatch 0x139e98).
+int gate_of(const skynet::formats::MapFile& map, int exit) {
+    constexpr int longest_chain = 8;
+    for (const skynet::formats::MapEntity& e : map.entities()) {
+        if (e.act_type != skynet::behaviour::ActRules::prox_gate) {
+            continue;
+        }
+        int at = e.link_next;
+        for (int i = 0; i < longest_chain && at > 0; ++i) {
+            if (at == exit) {
+                return e.file_offset;
+            }
+            const skynet::formats::MapEntity* next = map.try_get_entity_at(at);
+            at = next != nullptr ? next->link_next : 0;
+        }
+    }
+    return -1;
+}
+
 std::string real_data_folder() {
 #if defined(_MSC_VER)
     char* value = nullptr;
@@ -664,16 +686,20 @@ void a_back_exit_leaves_the_map() {
         // Each exit is tried from MAP.213 with MAP.217 the map before.
         CHECK(session.enter_instance(from, 0));
         CHECK(session.enter_instance(to, 0));
-        const skynet::formats::MapEntity* exit =
-            session.map_file()->try_get_entity_at(off);
-        if (exit == nullptr) {
+        // The eye on the gate whose chain takes the doorway.
+        const int gate = gate_of(*session.map_file(), off);
+        const skynet::formats::MapEntity* at =
+            session.map_file()->try_get_entity_at(gate);
+        if (at == nullptr) {
             continue;
         }
 
         const int entered = session.maps_entered();
         session.player().position =
-            retroeng::Vec3{static_cast<float>(exit->x), -static_cast<float>(exit->y),
-                           -static_cast<float>(exit->z)};
+            retroeng::Vec3{static_cast<float>(at->x), -static_cast<float>(at->y),
+                           -static_cast<float>(at->z)} -
+            retroeng::Vec3{0.0f, skynet::player::PlayerController::eye_height,
+                           0.0f};
         for (int i = 0; i < 30 && session.maps_entered() == entered; ++i) {
             retroeng::TickInput input;
             if (i % 2 == 1) {
@@ -750,8 +776,10 @@ void the_back_link_of_213_returns_to_217() {
     CHECK(session.enter_instance(from, 0));
     CHECK(session.enter_instance(to, 0));
     CHECK(session.map_number() == 213);
+    const int gate = gate_of(*session.map_file(), back->source);
+    CHECK(gate >= 0);
     char use[32];
-    std::snprintf(use, sizeof use, "use 0x%x", back->source);
+    std::snprintf(use, sizeof use, "use 0x%x", gate);
     const PlayScript script =
         PlayScript::parse({use, "until map 217 5", "expect map 217"});
     const std::vector<std::string> script_failures = script.run(session, {});

@@ -175,6 +175,10 @@ void near_miss_test(const GameData& data) {
     for (int t = 0; t < 6; ++t) {
         step(*rig, floor);
     }
+    // The bullets fly 1700 at 4500 u/s (0x1261b1).
+    for (int t = 0; t < 30; ++t) {
+        step(*rig);
+    }
 
     CHECK(raptor.alertness() == RobotAlert::Investigate);
     const float start = flat(raptor.position(), shot_from);

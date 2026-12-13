@@ -78,6 +78,8 @@ bool AisBrain::has_var(int offset) const {
     return vars_.find(offset) != vars_.end();
 }
 
+void AisBrain::set_var(int offset, int value) { vars_[offset] = value; }
+
 bool AisBrain::script_loops(const formats::AisData& ais,
                             std::uint32_t start) {
     std::set<std::uint32_t> seen;
@@ -135,6 +137,7 @@ void AisBrain::play_anim(std::uint32_t va) {
 
     anim_ = &at->second;
     anim_flags_ = anim_->flags;
+    step_bits_ = anim_->flags;
     cursor_ = 0.0f;
     set_frame(anim_->frames[0].frame);
 }
@@ -161,10 +164,12 @@ void AisBrain::step_anim(float dt) {
 
     const int n = static_cast<int>(anim_->frames.size());
     if (n == 1) {
+        step_bits_ = anim_->flags | anim_->frames[0].flags;
         set_frame(anim_->frames[0].frame);
         return;
     }
 
+    const int before = std::clamp(static_cast<int>(cursor_), 0, n - 1);
     cursor_ += static_cast<float>(anim_->fps()) * dt;
     anim_flags_ &= ~anim_wrapped;
     if (cursor_ >= static_cast<float>(n)) {
@@ -177,8 +182,24 @@ void AisBrain::step_anim(float dt) {
         }
     }
 
+    // The stepper's BX (0x136470): the block's flags, every entry's flags
+    // passed on the way and the one shown, wrapped and ended bits.
     const int index = std::clamp(static_cast<int>(cursor_), 0, n - 1);
+    step_bits_ = anim_flags_;
+    for (int i = before; i != index;) {
+        i = (i + 1) % n;
+        step_bits_ |= anim_->frames[static_cast<std::size_t>(i)].flags;
+    }
+    step_bits_ |= anim_->frames[static_cast<std::size_t>(index)].flags;
     set_frame(anim_->frames[static_cast<std::size_t>(index)].frame);
+}
+
+bool AisBrain::script_frame() const {
+    // A walker's or hover's VM runs on a frame whose stepper bits hold 1:
+    // a flagged entry shown or passed, or a one-shot ended (0x13c614,
+    // 0x13755f); others every frame (the HK, 0x13cd27).
+    return (state_ != 6 && state_ != 7) || anim_ == nullptr ||
+           (step_bits_ & stepper_run) != 0;
 }
 
 int AisBrain::predicate(AisPredicate p, int arg,
@@ -215,17 +236,40 @@ bool AisBrain::waits_on_block() const {
            (anim_flags_ & anim_done) == 0;
 }
 
-void AisBrain::update(float dt, const AisSenses& senses) {
+void AisBrain::update(float dt, const AisSenses& senses, AnimStep step,
+                      ScriptClock clock) {
     sounds_.clear();
     sources_.clear();
     frame_changed_ = false;
-    step_anim(dt);
+    if (step == AnimStep::Run) {
+        step_anim(dt);
+    }
+
     script_acc_ += dt;
-    if (pc_ != 0 && (script_acc_ >= 1.0f / script_hz || dt <= 0.0f) &&
-        !waits_on_block()) {
+    clock_ = clock;
+    bool due = dt <= 0.0f;
+    switch (clock) {
+        case ScriptClock::DosFrame: due = due || script_frame(); break;
+        case ScriptClock::NoFrame: break;
+        case ScriptClock::Fixed:
+        default: due = due || script_acc_ >= 1.0f / script_hz; break;
+    }
+    if (pc_ != 0 && due && !waits_on_block()) {
         const float elapsed = script_acc_;
         script_acc_ = 0.0f;
         run_script(elapsed, senses);
+    }
+
+    if (step == AnimStep::Run) {
+        return;
+    }
+
+    // Held: a block the script started shows its first frame, silently.
+    for (std::size_t i = sounds_.size(); i-- > 0;) {
+        if (sources_[i] == AisSoundSource::Frame) {
+            sounds_.erase(sounds_.begin() + static_cast<std::ptrdiff_t>(i));
+            sources_.erase(sources_.begin() + static_cast<std::ptrdiff_t>(i));
+        }
     }
 }
 
@@ -241,6 +285,9 @@ void AisBrain::run_script(float dt, const AisSenses& senses) {
         }
 
         freeze_anim_ = false;
+        if (clock_ != ScriptClock::Fixed) {
+            return;  // 0x12aa00 only counts down; the ops run next frame
+        }
     }
 
     for (int i = 0; i < max_ops_per_tick; ++i) {

@@ -367,7 +367,8 @@ bool NetMenuScreen::intercept(const MenuInput& input) {
 void NetMenuScreen::value(MenuPainter& p, const Rect& box, std::string text,
                           bool centred,
                           const std::optional<std::string>& cursor_text,
-                          const std::optional<retroeng::Vec4>& colour) {
+                          const std::optional<retroeng::Vec4>& colour,
+                          hud::TextOrigin origin) {
     const retroeng::Vec4 c = colour.value_or(MenuPainter::text_green);
     std::optional<retroeng::render::BitmapFont>& font =
         p.font(MenuLayout::net_font);
@@ -380,7 +381,7 @@ void NetMenuScreen::value(MenuPainter& p, const Rect& box, std::string text,
                                                   font->line_height()) /
                                2.0f);
     if (centred && !cursor_text) {
-        p.text_in(MenuLayout::net_font, text, box, c);
+        p.text_in(MenuLayout::net_font, text, box, c, origin);
         return;
     }
 
@@ -391,7 +392,8 @@ void NetMenuScreen::value(MenuPainter& p, const Rect& box, std::string text,
     }
 
     const int w = p.text(MenuLayout::net_font, text,
-                         static_cast<float>(box.x) + 2.0f, y, c);
+                         static_cast<float>(box.x) + 2.0f, y, c,
+                         TextAlign::left, origin);
     if (cursor_text) {
         p.text(MenuLayout::net_font, *cursor_text,
                static_cast<float>(box.x) + 2.0f + static_cast<float>(w), y,
@@ -425,7 +427,8 @@ void NetMenuScreen::draw_contents(MenuPainter& p) {
         if (editing && !(f.digits && f.fresh)) {
             editing_cursor = "_";
         }
-        value(p, item.rect, stars, f.centred, editing_cursor, std::nullopt);
+        value(p, item.rect, stars, f.centred, editing_cursor, std::nullopt,
+              hud::TextOrigin::utf8);
     }
 
     for (const Shown& shown : shown_) {
@@ -433,7 +436,7 @@ void NetMenuScreen::draw_contents(MenuPainter& p) {
             p.fill(shown.box, field_fill);
         }
         value(p, shown.box, shown.text(), shown.centred, std::nullopt,
-              std::nullopt);
+              std::nullopt, hud::TextOrigin::dos);
     }
 }
 
@@ -1230,7 +1233,7 @@ void NetJoinScreen::draw_contents(MenuPainter& p) {
         }
         const int lock_width = g.password ? 8 : 0;
         value(p, Rect{r.x, r.y, r.width - lock_width, 8}, upper(g.name),
-              false, std::nullopt, std::nullopt);
+              false, std::nullopt, std::nullopt, hud::TextOrigin::utf8);
         if (g.password) {
             lock(p, r.right() - 7, r.y + 1);
         }
@@ -1260,7 +1263,7 @@ void NetJoinScreen::draw_contents(MenuPainter& p) {
         }
 
         value(p, Rect{r.x, r.y + 8, r.width - right_width, 8}, who, false,
-              std::nullopt, hint);
+              std::nullopt, hint, hud::TextOrigin::utf8);
         if (!right.empty()) {
             p.text(MenuLayout::net_font, right,
                    static_cast<float>(r.right()) - 2.0f,

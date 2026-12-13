@@ -464,8 +464,11 @@ bool AppHost::presented() {
         dev_overlay_.set_memory(renderer_->memory());
     }
     // Dropped frames count too: Vulkan gives a hidden window no swapchain, so
-    // waiting for a presented one would never show it.
-    splash_.presented(window_);
+    // waiting for a presented one would never show it. The split loop runs
+    // this on the simulation: main steps the splash there (run_loop).
+    if (frame_build_ == nullptr) {
+        splash_.presented(window_);
+    }
     return shown;
 }
 

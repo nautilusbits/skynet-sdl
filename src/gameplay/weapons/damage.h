@@ -48,6 +48,9 @@ public:
     /// Where a blast measures its distance to: a robot's or record's origin,
     /// else the centre.
     virtual retroeng::Vec3 blast_origin() const { return centre(); }
+    /// How far the soldier's eye has sunk under its standing 75 (crouching);
+    /// 0 for anything else.
+    virtual float crouch() const { return 0.0f; }
     /// The whole a part belongs to (a robot's segment: its robot): a shot
     /// passes through its shooter's own parts.
     virtual const Damageable* body() const { return this; }
@@ -56,6 +59,11 @@ public:
     virtual bool ray(const retroeng::Vec3& origin,
                      const retroeng::Vec3& direction, float max,
                      float& distance) const;
+    /// The normal of what a unit ray struck within `max`, facing the ray;
+    /// by default straight back along it.
+    virtual retroeng::Vec3 hit_normal(const retroeng::Vec3& origin,
+                                      const retroeng::Vec3& direction,
+                                      float max) const;
 };
 
 /// The targets of a level: by collision owner (map entity file offset,

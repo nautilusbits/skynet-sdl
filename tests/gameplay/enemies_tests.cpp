@@ -161,7 +161,7 @@ void difficulty_defaults_test() {
 
     const auto table = Difficulty::dos_table();
     CHECK_EQ(std::string("difficulty"), table.table);
-    CHECK_EQ(std::string("0x5c210"), table.address);
+    CHECK_EQ(std::string("0x5c510"), table.address);
     CHECK_EQ(std::string("SKYNET.EXE v1.01"), table.source);
     CHECK_EQ(std::string("Difficulty"), table.tool);
     CHECK_EQ(static_cast<std::size_t>(3), table.rows.size());
@@ -172,11 +172,11 @@ void difficulty_defaults_test() {
     CHECK_EQ(0.25, table.rows[0].enemy_fire);
     CHECK_EQ(1.5, table.rows[0].damage_to_enemy);
     CHECK_EQ(0.75, table.rows[0].damage_to_player);
-    CHECK_EQ(0.025, table.rows[0].armour_regen);
+    CHECK_EQ(0.024993896, table.rows[0].armour_regen);
     CHECK_EQ(0.625, table.rows[1].enemy_fire);
-    CHECK_EQ(0.015, table.rows[1].armour_regen);
+    CHECK_EQ(0.01499939, table.rows[1].armour_regen);
     CHECK_EQ(1.0, table.rows[2].enemy_fire);
-    CHECK_EQ(0.0125, table.rows[2].armour_regen);
+    CHECK_EQ(0.012496948, table.rows[2].armour_regen);
 }
 
 void difficulty_level_test() {
@@ -1425,6 +1425,11 @@ public:
     const std::vector<std::unique_ptr<Enemy>>& all() const override {
         return robots_;
     }
+    const skynet::enemies::PlayerTrail& trail() const override {
+        return trail_;
+    }
+    bool outdoor() const override { return outdoor_; }
+    float player_eye() const override { return player_eye_; }
 
     void sound(int id, const retroeng::Vec3&,
                skynet::enemies::AisSoundSource) override {
@@ -1458,6 +1463,9 @@ public:
     bool hold_fire_ = false;
     int sense_phase_ = 1;
     std::vector<std::unique_ptr<Enemy>> robots_;
+    skynet::enemies::PlayerTrail trail_;
+    bool outdoor_ = false;
+    float player_eye_ = 75.0f;
     EnemyEventLog log;
 };
 
@@ -1541,9 +1549,9 @@ void enemy_sense_test() {
         robot.sense(std::optional<retroeng::Vec3>{retroeng::Vec3{100.0f, 0.0f,
                                                                   -100.0f}});
     CHECK(senses.see);
-    CHECK(near(141.42136f, senses.distance, 1e-3f));
+    CHECK(near(160.0781f, senses.distance, 1e-3f));  // 3D, to his eye
     CHECK_EQ(1792, senses.angle);
-    CHECK_EQ(1792, senses.bearing);
+    CHECK_EQ(1756, senses.bearing);  // his eye 75 up counts
     CHECK(!senses.blocked);
     // The counter runs down 1, 0, 3, 2, ...
     CHECK_EQ(0, robot.sense_count());
@@ -1647,6 +1655,9 @@ void enemy_fire_test() {
     TestEnemyContext ctx(test_ais({type}));
     ctx.difficulty_.enemy_fire = 1.0f;
     Enemy robot(ctx, 0, retroeng::Vec3{}, 0.0f);
+    // Seen from beyond dw6: inside it the sight test is skipped (0x13c62b).
+    robot.sense(std::optional<retroeng::Vec3>{
+        retroeng::Vec3{0.0f, 0.0f, -1500.0f}});
 
     const retroeng::Vec3 player{0.0f, 0.0f, -200.0f};
     robot.tick(0.05f, std::optional<retroeng::Vec3>{player});
@@ -1765,16 +1776,17 @@ void enemy_trap_and_kamikaze_test() {
               std::optional<retroeng::Vec3>{retroeng::Vec3{0.0f, 0.0f, -60.0f}});
     CHECK(!trap.alive());
     trap.tick(0.1f,
-              std::optional<retroeng::Vec3>{retroeng::Vec3{0.0f, 0.0f, -30.0f}});
-    CHECK(trap.alive());
+              std::optional<retroeng::Vec3>{retroeng::Vec3{0.0f, -75.0f, -30.0f}});
+    CHECK(trap.alive());  // his eye 30 off
     CHECK(!trap.dead());
     CHECK_EQ(0.0f, trap.dormant_distance());
     CHECK(ctx.log.traps.empty());
 
-    // A flying mine: no fire parameters anywhere.
+    // IMPROVED's flying mine: no fire parameters anywhere.
     EnemyType drone_type = test_enemy_type(0, "drone", 6, 40);
     drone_type.near = 200;
     TestEnemyContext drone_ctx(test_ais({drone_type}));
+    drone_ctx.robot_ai_ = RobotAi::Improved;
     Enemy drone(drone_ctx, 0, retroeng::Vec3{}, 0.0f);
     CHECK(drone.is_flying());
     CHECK(drone.is_kamikaze());
@@ -1943,6 +1955,259 @@ void wreckage_tick_test() {
     CHECK_EQ(1, void_parts.exploded());
     void_parts.clear();
     CHECK_EQ(1, void_parts.exploded());  // Clear keeps the counter
+}
+
+// ---- DOS parity (CLASSIC) -------------------------------------------------
+
+using OptVec3 = std::optional<retroeng::Vec3>;
+
+// within dw6 of his eye a walker skips the sight test (0x13c62b) and
+// keeps its last answer, round a corner too.
+void enemy_close_sight_kept_test() {
+    TestEnemyContext ctx(test_ais({walker_type()}));
+    Enemy robot(ctx, 0, retroeng::Vec3{}, 0.0f);
+    const OptVec3 feet{retroeng::Vec3{0.0f, 0.0f, -50.0f}};
+    CHECK(robot.sense(OptVec3{retroeng::Vec3{0.0f, 0.0f, -500.0f}}).see);
+
+    WallSource wall(-25.0f);
+    ctx.world_.add(wall);
+    for (int i = 0; i < 4; ++i) {
+        CHECK(robot.sense(feet).see);
+    }
+}
+
+// motion kind 3 (0x13cf8d) blows within dw29 of his eye, seen or not,
+// armed or not, as a shot kill (ObjHit 0x139819, no trap).
+EnemyType mine_type(int blow) {
+    EnemyType type = test_enemy_type(0, "globe", 6, 50);
+    type.params.assign(36, 0);
+    type.params[27] = 3;
+    type.params[29] = blow;
+    type.params[30] = 200;
+    type.params[31] = 17;
+    type.fire = AisFire{0, 0, 0, 1, 100, 64, 800, 0};
+    return type;
+}
+
+void enemy_mine_blows_test() {
+    // 60 from his eye, 69 from his feet + 40: DOS waits for 40.
+    TestEnemyContext far_ctx(test_ais({mine_type(40)}));
+    Enemy far(far_ctx, 0, retroeng::Vec3{0.0f, 75.0f, -60.0f}, 0.0f);
+    far.tick(0.001f, OptVec3{retroeng::Vec3{}});
+    CHECK(!far.dead());
+
+    // Behind a wall, armed: 30 from his eye blows it all the same.
+    TestEnemyContext ctx(test_ais({mine_type(40)}));
+    WallSource wall(-15.0f);
+    ctx.world_.add(wall);
+    Enemy mine(ctx, 0, retroeng::Vec3{0.0f, 75.0f, -30.0f}, 0.0f);
+    mine.tick(0.001f, OptVec3{retroeng::Vec3{}});
+    CHECK(mine.dead());
+    CHECK((!ctx.log.traps.empty() && !ctx.log.traps[0]));
+}
+
+// the script's Distance is 3D to his eye (0x12abe9 -> 0x13bf00).
+void enemy_sense_eye_test() {
+    TestEnemyContext ctx(test_ais({walker_type()}));
+    Enemy robot(ctx, 0, retroeng::Vec3{}, 0.0f);
+    const AisSenses senses =
+        robot.sense(OptVec3{retroeng::Vec3{100.0f, 0.0f, -100.0f}});
+    CHECK(near(160.0781f, senses.distance, 1e-3f));
+}
+
+// Bearing is the angle between the 3D way to his eye and the
+// facing (0x12abfd); his height counts.
+void enemy_sense_bearing_test() {
+    TestEnemyContext ctx(test_ais({walker_type()}));
+    Enemy robot(ctx, 0, retroeng::Vec3{}, 0.0f);
+    const AisSenses right =
+        robot.sense(OptVec3{retroeng::Vec3{100.0f, 0.0f, -100.0f}});
+    CHECK_EQ(1756, right.bearing);
+    CHECK_EQ(1792, right.angle);
+
+    const AisSenses above =
+        robot.sense(OptVec3{retroeng::Vec3{0.0f, 425.0f, -10.0f}});
+    CHECK_EQ(505, above.bearing);
+}
+
+// the bomber's range is the exact distance (0x13cfe8 -> 0x14d775).
+EnemyType bomber_type(int range) {
+    EnemyType type = test_enemy_type(0, "bomber", 9, 100);
+    type.params.assign(36, 0);
+    type.params[26] = 4;
+    type.params[27] = range;
+    type.params[28] = 1024;
+    type.params[30] = 10;
+    type.params[32] = 19;
+    return type;
+}
+
+void enemy_bomb_range_test() {
+    // 100 away exactly, 95 by the approximate distance.
+    TestEnemyContext ctx(test_ais({bomber_type(97)}));
+    ctx.difficulty_ = Difficulty::high;
+    Enemy bomber(ctx, 0, retroeng::Vec3{}, 0.0f);
+    bomber.tick(0.01f, OptVec3{retroeng::Vec3{80.0f, -75.0f, 60.0f}});
+    CHECK_EQ(0, bomber.shots_fired());
+
+    TestEnemyContext near_ctx(test_ais({bomber_type(101)}));
+    near_ctx.difficulty_ = Difficulty::high;
+    Enemy close(near_ctx, 0, retroeng::Vec3{}, 0.0f);
+    close.tick(0.01f, OptVec3{retroeng::Vec3{80.0f, -75.0f, 60.0f}});
+    CHECK_EQ(1, close.shots_fired());
+}
+
+// An HK whose script sets var 56 to 2000 and waits, climbing at once.
+EnemyType hk_type() {
+    EnemyType type = test_enemy_type(0, "hk", 9, 100);
+    type.params.assign(36, 0);
+    type.params[4] = 100;
+    type.params[7] = 10000;
+    type.params[8] = 100000;
+    type.script_va = k_base;
+    return type;
+}
+
+AisData hk_ais() {
+    return AisData(AisData::v101(), {hk_type()}, std::vector<AmmoType>{},
+                   {script_op(0, AisOpKind::Set, 56, 2000),
+                    script_op(1, AisOpKind::Wait, 7000),
+                    script_op(2, AisOpKind::Goto, 0, 0, 0,
+                              AisPredicate::Unknown, AisCompare::None, 1)},
+                   std::vector<AisAnimBlock>{});
+}
+
+// climbing, 0x13cb00 clamps var 56 itself to 400; it holds till
+// the next SET 56.
+void enemy_hk_speed_cap_test() {
+    TestEnemyContext ctx(hk_ais());
+    ctx.outdoor_ = true;
+    Enemy hk(ctx, 0, retroeng::Vec3{}, 0.0f);
+    REQUIRE(hk.brain() != nullptr);
+    CHECK_EQ(2000, hk.brain()->var(56, 0));
+    hk.tick(0.1f, OptVec3{retroeng::Vec3{0.0f, 0.0f, -2000.0f}});
+    CHECK_EQ(400, hk.brain()->var(56, 0));
+}
+
+// indoors the floor climb never runs ([0x54c96] == 1 only): the HK
+// sinks toward his eye.
+void enemy_hk_indoor_test() {
+    TestEnemyContext ctx(hk_ais());
+    Enemy hk(ctx, 0, retroeng::Vec3{0.0f, 500.0f, 0.0f}, 0.0f);
+    hk.tick(0.1f, OptVec3{retroeng::Vec3{0.0f, 0.0f, -2000.0f}});
+    CHECK(hk.position().y < 500.0f);
+}
+
+// a walker looks from 0xF over its origin at his eye (0x13c4da,
+// 0x13c64e): a ledge between the two blocks it.
+void enemy_walker_sight_line_test() {
+    TestEnemyContext ctx(test_ais({walker_type()}));
+    FloorSource ledge(40.0f);
+    ctx.world_.add(ledge);
+    Enemy robot(ctx, 0, retroeng::Vec3{}, 0.0f);
+    CHECK(!robot.line_of_sight(retroeng::Vec3{0.0f, 0.0f, -500.0f}));
+}
+
+// a dormant robot wakes by the 3D distance to his eye (0x14305e).
+void enemy_dormant_eye_test() {
+    EnemyType trap_type = test_enemy_type(0, "trap", 12, 20);
+    TestEnemyContext ctx(test_ais({trap_type}));
+    Enemy trap(ctx, 0, retroeng::Vec3{}, 0.0f);
+    trap.make_dormant(50.0f);
+    trap.tick(0.1f, OptVec3{retroeng::Vec3{0.0f, -75.0f, -40.0f}});
+    CHECK(trap.alive());
+}
+
+// a walker takes the next trail point within 25 by the 3D distance
+// (0x13c6a8): a point 100 over it is not reached.
+void enemy_walker_reach_test() {
+    EnemyType type = walker_type();
+    type.near = 0;
+    TestEnemyContext walker_ctx(test_ais({type}));
+    Enemy robot(walker_ctx, 0, retroeng::Vec3{}, 0.0f);
+    const OptVec3 feet{retroeng::Vec3{0.0f, 0.0f, -1000.0f}};
+    walker_ctx.trail_.record(retroeng::Vec3{0.0f, 100.0f, 50.0f}, 1);
+    walker_ctx.trail_.record(retroeng::Vec3{0.0f, 100.0f, -10.0f}, 1);
+    robot.tick(0.01f, feet);
+    const int held = robot.snapshot().node;
+    CHECK(held != 0);
+    walker_ctx.trail_.record(retroeng::Vec3{0.0f, 100.0f, -20.0f}, 2);
+    robot.tick(0.01f, feet);
+    CHECK_EQ(held, robot.snapshot().node);
+}
+
+// armour regen is 16.16 in the table (0x5c510): 0x666, 0x3d7, 0x333.
+void difficulty_regen_test() {
+    CHECK_EQ(0x0666 / 65536.0f, Difficulty::low.armour_regen);
+    CHECK_EQ(0x03d7 / 65536.0f, Difficulty::medium.armour_regen);
+    CHECK_EQ(0x0333 / 65536.0f, Difficulty::high.armour_regen);
+}
+
+// CLASSIC runs the script once a DOS frame (0x12aa00); an expired WAIT
+// resumes on the frame after (the frame that ran it out only counts down).
+void ais_dos_frame_clock_test() {
+    auto ops = script({
+        script_op(0, AisOpKind::Sound, 1),
+        script_op(1, AisOpKind::Wait, 1),
+        script_op(2, AisOpKind::Goto, 0, 0, 0, AisPredicate::Unknown,
+                  AisCompare::None, 0),
+    });
+    auto anims = test_anims();
+    AisBrain brain(ops, anims, k_base);
+    int sounds = 0;
+    for (int i = 0; i < 70; ++i) {
+        brain.update(1.0f / 35.0f, k_unseen, skynet::enemies::AnimStep::Run,
+                     skynet::enemies::ScriptClock::DosFrame);
+        sounds += static_cast<int>(brain.sounds().size());
+    }
+    CHECK_EQ(35, sounds);
+
+    // No DOS frame this tick: nothing runs.
+    brain.update(1.0f / 35.0f, k_unseen, skynet::enemies::AnimStep::Run,
+                 skynet::enemies::ScriptClock::NoFrame);
+    brain.update(1.0f / 35.0f, k_unseen, skynet::enemies::AnimStep::Run,
+                 skynet::enemies::ScriptClock::NoFrame);
+    CHECK(brain.sounds().empty());
+
+    // A walker's VM runs only on frames whose stepper bits hold 1 (0x13c614):
+    // here the walk's flagged last entry, 0.1 s of each 0.4 s cycle.
+    auto counting = script({
+        script_op(0, AisOpKind::Anim, 0, 0, 0, AisPredicate::Unknown,
+                  AisCompare::None, -1, k_walk),
+        script_op(1, AisOpKind::Add, 40, 1),
+        script_op(2, AisOpKind::Goto, 0, 0, 0, AisPredicate::Unknown,
+                  AisCompare::None, 1),
+    });
+    AisBrain walker(counting, anims, k_base);
+    for (int i = 0; i < 35; ++i) {
+        walker.update(1.0f / 35.0f, k_unseen, skynet::enemies::AnimStep::Run,
+                      skynet::enemies::ScriptClock::DosFrame);
+    }
+    CHECK(walker.var(40, 0) > 3);
+    CHECK(walker.var(40, 0) < 15);
+}
+
+// A CLASSIC walker aims at his eye as it stands, crouched too: 0xd49b8
+// less [0x8de9] / 2 (0x13c8a6), 35 - 8 over his feet.
+void enemy_crouch_aim_test() {
+    EnemyType type = walker_type();
+    AisFire fire;
+    fire.ammo = 3;
+    fire.speed = 100;
+    fire.rate = 1024;
+    fire.range = 1000;
+    type.fire = fire;
+    TestEnemyContext ctx(test_ais({type}));
+    ctx.difficulty_.enemy_fire = 1.0f;
+    ctx.player_eye_ = 35.0f;
+    Enemy robot(ctx, 0, retroeng::Vec3{}, 0.0f);
+    const retroeng::Vec3 player{0.0f, 0.0f, -300.0f};
+    robot.tick(0.05f, OptVec3{player});
+    REQUIRE_EQ(std::size_t{1}, ctx.log.shots.size());
+    const retroeng::Vec3 aim = player + retroeng::Vec3{0.0f, 27.0f, 0.0f};
+    CHECK(near(0.0f, retroeng::distance(retroeng::normalize(aim),
+                                        ctx.log.shots[0].dir),
+               1e-5f));
 }
 
 }  // namespace
@@ -2127,6 +2392,58 @@ TEST_CASE("enemies: wreckage throw test") {
 
 TEST_CASE("enemies: wreckage tick test") {
     wreckage_tick_test();
+}
+
+TEST_CASE("enemies: dos close sight kept") {
+    enemy_close_sight_kept_test();
+}
+
+TEST_CASE("enemies: dos mine blows") {
+    enemy_mine_blows_test();
+}
+
+TEST_CASE("enemies: dos sense eye") {
+    enemy_sense_eye_test();
+}
+
+TEST_CASE("enemies: dos sense bearing") {
+    enemy_sense_bearing_test();
+}
+
+TEST_CASE("enemies: dos bomb range") {
+    enemy_bomb_range_test();
+}
+
+TEST_CASE("enemies: dos hk speed cap") {
+    enemy_hk_speed_cap_test();
+}
+
+TEST_CASE("enemies: dos hk indoor") {
+    enemy_hk_indoor_test();
+}
+
+TEST_CASE("enemies: dos walker sight line") {
+    enemy_walker_sight_line_test();
+}
+
+TEST_CASE("enemies: dos dormant eye") {
+    enemy_dormant_eye_test();
+}
+
+TEST_CASE("enemies: dos walker reach") {
+    enemy_walker_reach_test();
+}
+
+TEST_CASE("enemies: dos difficulty regen") {
+    difficulty_regen_test();
+}
+
+TEST_CASE("enemies: dos frame clock") {
+    ais_dos_frame_clock_test();
+}
+
+TEST_CASE("enemies: dos crouch aim") {
+    enemy_crouch_aim_test();
 }
 
 }  // TEST_SUITE

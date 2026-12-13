@@ -320,7 +320,8 @@ void GamepadScreen::draw(MenuPainter& p) {
     const std::string line = pad_line();
     p.text_in(DosDialog::font, line, at(name_rect),
               std::string_view(line) == no_pad ? DosDialog::pending
-                                               : MenuPainter::text_green);
+                                               : MenuPainter::text_green,
+              hud::TextOrigin::utf8);
     if (!p.image_part(MenuLayout::options_image, MenuLayout::menu_palette,
                       MenuLayout::options_exit, at(exit_rect))) {
         DosDialog::button(p, at(exit_rect), "EXIT");

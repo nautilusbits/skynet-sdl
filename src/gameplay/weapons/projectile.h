@@ -99,12 +99,12 @@ public:
                         : position;
     }
 
-    /// Whether a bolt at `at` flew past flight_range from `launch`, by DOS's
+    /// Whether a shot at `at` flew past `range` from `launch`, by DOS's
     /// distance (0x14d794: the largest axis and a quarter of the others), or
     /// for max_flight. DOS's shorter range (ammo +0x24, AmmoRecord::reach) is
-    /// set on the pipe alone, which is no bolt.
+    /// set on the pipe alone (0x123282).
     static bool spent(const retroeng::Vec3& launch, const retroeng::Vec3& at,
-                      float age);
+                      float age, float range = flight_range);
 
     /// DOS's steering of a locked rocket (0x123fdc): it aims at the target
     /// less its own flight over half the time to it, and turns toward that by

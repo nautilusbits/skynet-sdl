@@ -308,8 +308,9 @@ public:
     /// the DOS triangles they hide.
     int replaced_props() const { return replaced_props_; }
     int hidden_triangles() const { return hidden_triangles_; }
-    /// The world mesh without the replaced static props; null: nothing
-    /// replaced (the DOS world mesh serves both looks).
+    /// The world mesh without the replaced static props, its seams welded
+    /// (SeamWeld); null: nothing replaced or welded (the DOS world mesh
+    /// serves both looks).
     const ModelMesh* world_enhanced() const {
         return world_enhanced_ ? &*world_enhanced_ : nullptr;
     }
@@ -607,6 +608,9 @@ private:
     /// found, by MAP offset.
     retroeng::physics::CollisionWorld* floors_ = nullptr;
     std::map<int, float> sprite_feet_;
+    /// The props' buckets with their seams welded (SeamWeld), kept while
+    /// the level builds; empty when nothing was welded.
+    std::vector<baking::BlockBucket> welded_world_;
     int replaced_props_ = 0;
     int hidden_triangles_ = 0;
 

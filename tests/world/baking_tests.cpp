@@ -220,7 +220,7 @@ void source_hash_tests() {
         BlockInput{"PALETTE", "aa"}, BlockInput{"MAP.001", "bb"}};
     const std::string hash = MapBaker::source_hash_of(inputs);
     const std::string expected =
-        "mapblock 3 tool 14 md5 " +
+        "mapblock 3 tool 15 md5 " +
         md5_text("MAP.001=bb\nPALETTE=aa\n");
     CHECK_EQ(expected, hash);
     CHECK_EQ(hash, MapBaker::source_hash_of(

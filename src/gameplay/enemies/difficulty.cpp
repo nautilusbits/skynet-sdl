@@ -111,7 +111,7 @@ DifficultyLevel Difficulty::level_of(const Difficulty& d) {
 data::TableFile<std::vector<data::DifficultyRow>> Difficulty::dos_table() {
     data::TableFile<std::vector<data::DifficultyRow>> file;
     file.table = data::table_names::difficulty;
-    file.address = "0x5c210";
+    file.address = "0x5c510";
     file.source = "SKYNET.EXE v1.01";
     file.tool = "Difficulty";
 

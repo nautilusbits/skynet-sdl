@@ -5,6 +5,99 @@ takes it from there). The C++ port counts 1.9.x until the final release:
 each batch raises the patch number (1.9.1, 1.9.2, … 1.9.10, …). 2.0.0 is
 the first C++ release on GitHub. The C# history is on branch `csharp`.
 
+## 2.0.6
+
+Engine
+- RetroEng 1.0.5: a failed SDL assertion (Debug builds) is logged and
+  ignored instead of opening a message box that could hide behind the
+  window and freeze the game.
+
+## 2.0.5
+
+Fixes
+- The start-up splash is stepped and closed on the main thread only. A
+  Debug build froze at the intro movie on an SDL assertion box hidden
+  behind the window; release builds pumped events off the main thread.
+
+Editor
+- Assets panel: the size slider wraps to its own line in a narrow panel;
+  Ctrl+wheel works over any thumbnail.
+
+Engine
+- RetroEng 1.0.4.
+
+## 2.0.4
+
+Editor
+- Assets panel: thumbnail size 24-256 px (slider, or Ctrl+wheel over the
+  entries); from 96 px the entries show as tiles. The size is kept in the
+  editor prefs.
+- The panel's first open no longer stalls: at most 4 thumbnails are made
+  per frame and the map's models load from one open archive.
+
+Engine
+- RetroEng 1.0.3.
+
+## 2.0.3
+
+A pass against the DOS code (SKYNET.EXE v1.01): ORIGINAL and CLASSIC
+follow DOS wherever the port had drifted.
+
+Vehicles
+- The jeep drives on DOS's four wheels: rear pair drives, front pair
+  steers, wheels catch ledges up to 60, bounce at a third (#103). ENHANCED
+  keeps the softened view tilt.
+- HK: turn rate with inertia capped at 90 deg/s, bank up to 22.5 deg,
+  collision sphere 80.
+
+Soldier and weapons
+- Steps up to 25 (a jump for anything higher), follows the floor 25 down
+  then falls; body top at 83; no walking while crouched. Deathmatch keeps
+  the old step for its bots and arenas.
+- Bullets fly at 4500 u/s and vanish past 6000; splash lands 0.375 s
+  after impact, measured to the eye, with knockback; grenades no longer
+  burst in mid-air; satchel 15.375 s.
+- Head bob, recoil kick, per-weapon cooldown and switch lock, dry-click
+  rate, pipe swing, look-key ramp.
+- Low-health heartbeat; red flash while drowning.
+
+World and robots
+- Wall buttons answer within 60 units without aiming; Use no longer opens
+  what DOS opens only by shooting; gates that start disabled wait for
+  their chain; doorway exits go when their chain opens them.
+- Arrival: one floor probe as in DOS.
+- Rotators turn at DOS speed.
+- CLASSIC walkers skip trail points and slide along walls; robot scripts
+  run on DOS's animation frames; robots aim at the soldier's real eye
+  height; DOS death and objective sounds; walker shapes from their
+  records.
+- A wreck steps on the hit that drains it, not on every hit.
+
+## 2.0.2
+
+Fixes
+- Localized text past ASCII (Russian translations, Windows-1251 or
+  CP866) draws again: briefings, radio messages, menus, HUD, LOCK; PRS
+  lines no longer lose such letters at their ends (#94, #106).
+- CLASSIC robots follow DOS more closely: HK bombers drop grenades within
+  about 700 units (#97); HKs fly DOS's turn-and-overshoot model and the
+  Flyer's rear turret fires (#98); walkers waiting in ambush stand still
+  and silent (#100).
+- IMPROVED AI: a robot next to or over the soldier hurts him with its
+  legs, and a hover over him no longer jumps out of reach (#95).
+- Robot hit pieces fly off the struck surface, as in DOS (#99).
+- Future Shock mission 4 sewer exit lands inside the pipe (#102).
+- A thrown satchel rests on the ground instead of half in it (#104).
+- Doubled faces in models (mission 3 brick building) no longer flicker
+  (#96).
+
+ENHANCED
+- Thin seams between props in the original data are welded (#101).
+
+Engine
+- RetroEng 1.0.2: a new voice reports position 0 until it is mixed;
+  the game's own guard for #88 is gone.
+
 ## 2.0.1
 
 Fixes

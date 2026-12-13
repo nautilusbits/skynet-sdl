@@ -567,6 +567,16 @@ void Robots::shoot(Enemy& robot, int ammo_type, const Vec3& muzzle,
     noise(muzzle, NoiseKind::RobotShot);
 }
 
+void Robots::bomb(Enemy& robot, int ammo_type, const Vec3& at) {
+    if (weapons_ == nullptr) {
+        return;
+    }
+
+    weapons_->enemy_drop(robot, ammo_of(*weapons_, ammo_type), at,
+                         Vec3{0.0f, -Enemy::bomb_speed, 0.0f},
+                         Enemy::bomb_fall);
+}
+
 namespace {
 
 /// Hearing radii by NoiseKind (units); a noise behind the level is heard at
@@ -828,7 +838,9 @@ void Robots::destroyed(Enemy& robot, bool trap) {
 
         if (seg == &robot.root()) {
             if (sounds != nullptr) {
-                sounds->play_3d("EXPLO1.RAW", centre, -2.0f);
+                // 0x124793: one of the four, as a segment's (0x21 + rand & 3).
+                sounds->play_3d(audio::SoundIds::explosion1 + cosmetic.next(4),
+                                centre, -2.0f);
             }
             if (weapons_ != nullptr) {
                 weapons_->explosion(centre, Enemy::death_effect_bank,

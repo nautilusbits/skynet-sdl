@@ -1,5 +1,6 @@
 #include "support/test_support.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -303,8 +304,10 @@ void player_step_up_test() {
     TriangleGrid step = step_grid(60.0f, -100.0f);
     world.add(step);
 
+    // The deathmatch's arena feet keep the port's 80 step.
     const PlayerActions a = player_actions();
     PlayerController player(world);
+    player.foot = skynet::player::FootRules::Arena;
     player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
     TickInput tick;
     tick.down = mask(a.forward);
@@ -323,8 +326,10 @@ void player_floor_snap_and_contact_test() {
 
     const PlayerActions a = player_actions();
     PlayerController player(world);
+    player.foot = skynet::player::FootRules::Arena;
     player.spawn(Vec3{0.0f, 100.0f, 0.0f}, 0.0f);
-    // A mover's report: standing, 100 above the floor, which snaps up to 150.
+    // A mover's report: standing, 100 above the floor, which the arena's
+    // feet snap up to 150 (DOS's follow 25: player_falls_off_ledges_test).
     player.set_contact(true, 42);
     CHECK(player.on_floor());
     CHECK_EQ(42, player.floor_owner());
@@ -426,6 +431,150 @@ void player_mover_test() {
     CHECK(player.position.z < 0.0f);
 }
 
+// ---- Player-side parity (out of the v1.01 audit) ----------------------------
+
+/// Walks `player` forward for `seconds`.
+void walk_for(PlayerController& player, float seconds) {
+    const PlayerActions a = player_actions();
+    TickInput tick;
+    tick.down = mask(a.forward);
+    for (float t = 0.0f; t < seconds; t += dt) {
+        player.step(tick, dt, a);
+    }
+}
+
+void player_step_is_25_test() {
+    // 0x12b6aa: a floor up to 25 (0x19) over the feet is walked onto; higher
+    // counts as a wall (cmp edi, -0x19).
+    for (const float height : {20.0f, 25.0f}) {
+        CollisionWorld world;
+        TriangleGrid step = step_grid(height, -100.0f);
+        world.add(step);
+        PlayerController player(world);
+        player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+        walk_for(player, 2.0f);
+        CHECK(near(height, player.position.y, 0.5f));
+        CHECK(player.position.z < -100.0f);
+    }
+    for (const float height : {30.0f, 60.0f}) {
+        CollisionWorld world;
+        TriangleGrid step = step_grid(height, -100.0f);
+        world.add(step);
+        PlayerController player(world);
+        player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+        walk_for(player, 2.0f);
+        CHECK(near(0.0f, player.position.y, 0.5f));
+        CHECK(player.position.z > -100.0f);
+    }
+}
+
+void player_falls_off_ledges_test() {
+    // The same probe follows the floor 25 down at most; off a higher ledge
+    // the soldier falls at 392.
+    CollisionWorld world;
+    TriangleGrid step = step_grid(60.0f, -100.0f);
+    world.add(step);
+    PlayerController player(world);
+    player.spawn(Vec3{0.0f, 60.0f, -300.0f}, 3.14159265f);
+    // 60 down at 392 u/s^2 takes about 0.55 s.
+    int air_ticks = 0;
+    const PlayerActions a = player_actions();
+    TickInput tick;
+    tick.down = mask(a.forward);
+    for (int i = 0; i < 120; ++i) {
+        player.step(tick, dt, a);
+        air_ticks += player.position.y > 1.0f && player.position.y < 59.0f;
+    }
+    CHECK(air_ticks * dt > 0.4f);
+    CHECK(near(0.0f, player.position.y, 0.5f));
+}
+
+void player_body_reaches_83_test() {
+    // 0x38df9: spheres of 15 at 7, 23 and 40 under the eye: up to 8 over it,
+    // 83 over the feet. A gap 80 high stops him.
+    constexpr float half = 100000.0f;
+    std::vector<Triangle> triangles;
+    triangles.push_back(
+        Triangle{{-half, 0.0f, -half}, {half, 0.0f, -half}, {half, 0.0f, half}, -1});
+    triangles.push_back(
+        Triangle{{-half, 0.0f, -half}, {half, 0.0f, half}, {-half, 0.0f, half}, -1});
+    // A lintel from 80 up over z < -100.
+    triangles.push_back(Triangle{{-half, 80.0f, -100.0f}, {half, 80.0f, -100.0f},
+                                 {half, 300.0f, -100.0f}, -1});
+    triangles.push_back(Triangle{{-half, 80.0f, -100.0f}, {half, 300.0f, -100.0f},
+                                 {-half, 300.0f, -100.0f}, -1});
+    TriangleGrid grid(std::move(triangles));
+    CollisionWorld world;
+    world.add(grid);
+    PlayerController player(world);
+    player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+    walk_for(player, 2.0f);
+    CHECK(player.position.z > -100.0f);
+}
+
+void player_crouch_stands_still_test() {
+    // 0x12ae00: while the eye is not 0x4b every speed is zeroed.
+    CollisionWorld world;
+    TriangleGrid floor = floor_grid(0.0f);
+    world.add(floor);
+    const PlayerActions a = player_actions();
+    PlayerController player(world);
+    player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+    TickInput tick;
+    for (int i = 0; i < 3; ++i) {
+        player.step(tick, dt, a);
+    }
+    tick.down = mask(a.crouch) | mask(a.forward);
+    for (int i = 0; i < 60; ++i) {
+        player.step(tick, dt, a);
+    }
+    CHECK(near(0.0f, player.velocity.length()));
+    CHECK(near(0.0f, player.position.z));
+}
+
+void player_head_bobs_test() {
+    // 0x12b18c: walking, the phase gains fwd x 10 a second of 2048 and the
+    // eye bobs sin(phase) x 6 (0x4d104, added at 0x117af7).
+    CollisionWorld world;
+    TriangleGrid floor = floor_grid(0.0f);
+    world.add(floor);
+    PlayerController player(world);
+    player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+    float most = 0.0f;
+    const PlayerActions a = player_actions();
+    TickInput tick;
+    tick.down = mask(a.forward);
+    for (int i = 0; i < 120; ++i) {
+        player.step(tick, dt, a);
+        const float off = player.view(1.0f).eye.y - player.eye_position().y;
+        most = std::max(most, std::fabs(off));
+    }
+    CHECK(most > 5.0f);
+    CHECK(most <= 6.0f + 1e-3f);
+}
+
+void player_look_keys_ramp_test() {
+    // 0x12ae00: the pitch keys start at 0x20, gain 0x800 a second, at most
+    // 0x400 (2048 to the turn).
+    CollisionWorld world;
+    const PlayerActions a = player_actions();
+    PlayerController player(world);
+    player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+    TickInput tick;
+    tick.down = mask(a.look_up);
+    player.step(tick, dt, a);
+    CHECK(player.pitch < 0.5f * 3.14f * dt);
+    for (int i = 0; i < 60; ++i) {
+        player.step(tick, dt, a);
+    }
+    const float before = player.pitch;
+    player.pitch = 0.0f;
+    player.step(tick, dt, a);
+    CHECK(near(3.14159265f * dt, player.pitch, 1e-4f));
+    (void)before;
+}
+
+
 }  // namespace
 
 TEST_SUITE("player") {
@@ -464,6 +613,30 @@ TEST_CASE("player: player water test") {
 
 TEST_CASE("player: player mover test") {
     player_mover_test();
+}
+
+TEST_CASE("player: player step is 25 test") {
+    player_step_is_25_test();
+}
+
+TEST_CASE("player: player falls off ledges test") {
+    player_falls_off_ledges_test();
+}
+
+TEST_CASE("player: player body reaches 83 test") {
+    player_body_reaches_83_test();
+}
+
+TEST_CASE("player: player crouch stands still test") {
+    player_crouch_stands_still_test();
+}
+
+TEST_CASE("player: player head bobs test") {
+    player_head_bobs_test();
+}
+
+TEST_CASE("player: player look keys ramp test") {
+    player_look_keys_ramp_test();
 }
 
 }  // TEST_SUITE

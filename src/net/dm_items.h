@@ -42,7 +42,7 @@ public:
     /// Whether the others' are heard (the arena is up).
     enum class Others { Heard, Silent };
     /// The server says `by` took `key`: this machine's taker gets the ammo and
-    /// the weapon (handler 0x11d670's line and sound; health and armour are the
+    /// the weapon (handler 0x11d970's line and sound; health and armour are the
     /// server's and come as a health message); somebody else's is heard where
     /// it lay.
     void taken(int key, int by, Others others);

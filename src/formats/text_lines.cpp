@@ -31,10 +31,14 @@ std::vector<std::string> split(ByteSpan bytes) {
 std::string strip(std::string_view text) {
     std::size_t first = 0;
     std::size_t last = text.size();
-    while (first < last && text[first] <= ' ') {
+    // Unsigned: bytes past 0x7F are letters (a localized CP866 text).
+    const auto blank = [](char c) {
+        return static_cast<unsigned char>(c) <= ' ';
+    };
+    while (first < last && blank(text[first])) {
         ++first;
     }
-    while (last > first && text[last - 1] <= ' ') {
+    while (last > first && blank(text[last - 1])) {
         --last;
     }
     return std::string(text.substr(first, last - first));

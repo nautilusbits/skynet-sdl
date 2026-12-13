@@ -20,6 +20,7 @@
 #include "retroeng/render/handles.h"
 #include "retroeng/render/rectangle.h"
 #include "formats/palette.h"
+#include "gameplay/hud/hud_font.h"
 #include "core/case_insensitive_less.h"
 #include "ui/menu/menu_frame.h"
 #include "ui/menu/menu_item.h"
@@ -153,18 +154,22 @@ public:
     std::optional<retroeng::render::BitmapFont>& font(std::string_view name);
 
     /// One line at DOS (x, y) (its top), aligned on x; returns the width in
-    /// DOS pixels.
+    /// DOS pixels. `origin` utf8 for names from mods, settings or the
+    /// network.
     int text(std::string_view font, std::string_view text, float x, float y,
              const retroeng::Vec4& colour,
              retroeng::render::TextAlign align =
-                 retroeng::render::TextAlign::left);
+                 retroeng::render::TextAlign::left,
+             hud::TextOrigin origin = hud::TextOrigin::dos);
 
     /// A line centred in a DOS rectangle, cut to fit its width.
     void text_in(std::string_view font, std::string text,
                  const retroeng::render::Rect& box,
-                 const retroeng::Vec4& colour);
+                 const retroeng::Vec4& colour,
+                 hud::TextOrigin origin = hud::TextOrigin::dos);
 
-    /// The menu's short notice, centred near the bottom of the screen.
+    /// The menu's short notice, centred near the bottom of the screen; our
+    /// own text or the network's, so UTF-8.
     void toast(std::string_view text);
 
     /// A text file of the briefing archive (MDMDBRIF.BSA), e.g. a TACTICAL

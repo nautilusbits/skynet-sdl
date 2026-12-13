@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "gameplay/campaign/radiation.h"
+#include "gameplay/enemies/robot_ai.h"
 #include "world/water/water_breath.h"
 
 namespace retroeng {
@@ -52,14 +53,30 @@ public:
     /// A robot that drove into the soldier (or his vehicle) since his last move
     /// lets go of him.
     void free_from_robots();
-    /// A robot met on foot hurts (#64), after his move.
-    void robot_contact(float clock, float dt);
+    /// A robot met on foot hurts (#64), after his move. IMPROVED: one within
+    /// claw_reach too (#95).
+    void robot_contact(float clock, float dt, enemies::RobotAi ai);
     /// A map object met on foot hurts by its contact word (#93), after his
     /// move.
     void object_contact(const formats::MapFile* map, float clock, float dt);
     void fall();
+    /// The low-health heartbeat (FUN_00122de1, every frame): heart1 from
+    /// 0x338/1024 of the bar lost, heart2 from 0x39c, each not over itself.
+    void heartbeat(Play play, float clock);
+
+    /// The heartbeat for `health` of Soldier::max_health: heart1, heart2,
+    /// or -1 for none.
+    static int heartbeat_sound(float health);
+
+    static constexpr int heart_slow = 0x15;
+    static constexpr int heart_fast = 0x16;
 
 private:
+    /// The lost share of the bar, in 1024ths, where each beat starts.
+    static constexpr int slow_from = 0x338;
+    static constexpr int fast_from = 0x39c;
+    static constexpr int whole_bar = 0x400;
+
     player::PlayerController& player_;
     Soldier& soldier_;
     MapWorld& world_;

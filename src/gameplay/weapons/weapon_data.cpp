@@ -134,6 +134,7 @@ WeaponTable WeaponTable::for_game(GameKind game) {
             row.index, std::move(name), row.ammo, row.speed, row.lift, row.rate,
             row.muzzle_x, row.muzzle_y, row.muzzle_z, row.fire_sound, row.pool,
             row.cost, row.select_sound, row.dry_sound, row.flags, row.view_x);
+        weapon_records.back().recoil = row.recoil;
     }
 
     std::vector<AmmoRecord> ammo_records;

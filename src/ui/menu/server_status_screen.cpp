@@ -199,9 +199,11 @@ void ServerStatusScreen::draw(MenuPainter& p) {
     const retroeng::render::Rect info = at(info_rect);
     DosDialog::box(p, info);
     p.text(DosDialog::font, lines.first, static_cast<float>(info.x) + 4.0f,
-           static_cast<float>(info.y) + 3.0f, MenuPainter::text_green);
+           static_cast<float>(info.y) + 3.0f, MenuPainter::text_green,
+           retroeng::render::TextAlign::left, hud::TextOrigin::utf8);
     p.text(DosDialog::font, lines.second, static_cast<float>(info.x) + 4.0f,
-           static_cast<float>(info.y) + 13.0f, MenuPainter::text_pale);
+           static_cast<float>(info.y) + 13.0f, MenuPainter::text_pale,
+           retroeng::render::TextAlign::left, hud::TextOrigin::utf8);
 
     // The scoreboard.
     const retroeng::render::Rect list = at(players_rect);
@@ -229,7 +231,8 @@ void ServerStatusScreen::draw(MenuPainter& p) {
                         static_cast<float>(i * 10);
         p.text(DosDialog::font, upper(pl.name),
                static_cast<float>(list.x) + 4.0f, y,
-               pl.bot ? DosDialog::greyed : MenuPainter::text_pale);
+               pl.bot ? DosDialog::greyed : MenuPainter::text_pale, retroeng::render::TextAlign::left,
+               hud::TextOrigin::utf8);
         std::ostringstream score;
         score << pl.frags << " K  " << pl.deaths << " D  " << pl.points
               << " P";
@@ -260,7 +263,8 @@ void ServerStatusScreen::draw(MenuPainter& p) {
         p.text(DosDialog::font, fit(p, upper(line), log.width - 8),
                static_cast<float>(log.x) + 4.0f,
                static_cast<float>(log.y) + 3.0f + static_cast<float>(i * 10),
-               DosDialog::greyed);
+               DosDialog::greyed, retroeng::render::TextAlign::left,
+               hud::TextOrigin::utf8);
     }
 
     DosDialog::button(p, at(next_rect), "NEXT MAP");

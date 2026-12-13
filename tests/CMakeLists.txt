@@ -97,8 +97,11 @@ set(skynet_test_sources
     # G2: robots
     gameplay/robot_parts_tests.cpp
     gameplay/robot_ai_tests.cpp
+    # The HKs: the bomber's bombs (#97), the turn and the rear gun (#98)
+    gameplay/hk_tests.cpp
     gameplay/robot_combat_tests.cpp
     gameplay/robot_witness_tests.cpp
+    gameplay/robot_contact_tests.cpp
     # G5: campaign integration
     gameplay/session_dos_tests.cpp
     # G8a: menus, HUD, movies
@@ -113,6 +116,7 @@ set(skynet_test_sources
     # G6b: grade, haze, bounce, lamp shadows, static casters, muzzle flashes
     render/look_g6_tests.cpp
     render/lamp_shadows_tests.cpp
+    render/seam_weld_tests.cpp
     # G6 B: baked light, reflection probes
     render/irradiance_files_tests.cpp
     render/irradiance_job_tests.cpp
@@ -148,6 +152,8 @@ set(skynet_test_sources
     editor/inspect_tests.cpp
     # Play > Fire trigger set off in the running preview
     editor/trigger_fire_tests.cpp
+    # The Assets panel's thumbnail size, cache and model thumbnails
+    editor/asset_thumbs_tests.cpp
     # The bots' nodes, aim, traits and seed (BotNodeTests.cs)
     net/bot_node_tests.cpp
     # Bots on Highway City's overpass (BotRideTests.cs, BotRideArenaTests)
@@ -177,6 +183,7 @@ target_link_libraries(skynet_tests PRIVATE doctest::doctest skynet_app
                       skynet_formats skynet_data skynet_game skynet_edit_core
                       retroeng_audio
                       skynet_master_core
+                      imgui
                       Threads::Threads
                       skynet_warnings)
 target_include_directories(skynet_tests PRIVATE .)

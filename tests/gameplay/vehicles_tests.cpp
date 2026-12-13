@@ -223,7 +223,7 @@ void soldier_test() {
     CHECK(near(0.0f, soldier.armour));
     CHECK(soldier.alive());
     CHECK(near(0.0f, soldier.radius()));
-    CHECK(same(Vec3{10.0f, 58.0f, 30.0f}, soldier.centre()));
+    CHECK(same(Vec3{10.0f, 61.5f, 30.0f}, soldier.centre()));
 
     float wounded = 0.0f;
     int pained = 0;
@@ -390,7 +390,7 @@ void hull_test() {
     Hull hk_hull(hk, &soldier);
     CHECK(near(1500.0f, hk_hull.points));
     CHECK(near(1500.0f, hk_hull.max_points()));
-    CHECK(near(110.0f, hk_hull.radius()));
+    CHECK(near(80.0f, hk_hull.radius()));
     CHECK(same(Vec3{0.0f, 110.0f, 0.0f}, hk_hull.centre()));
 }
 
@@ -658,9 +658,6 @@ void map_border_test() {
 }
 
 void vehicle_controller_test() {
-    CHECK(near(std::cos(VehicleController::jeep_max_slope_degrees *
-                        3.14159265f / 180.0f),
-               VehicleController::jeep_floor_min_y, 1e-5f));
     CHECK_EQ(69, VehicleController::engine_sound(VehicleMode::Jeep));
     CHECK_EQ(48, VehicleController::engine_sound(VehicleMode::Hk));
     CHECK_EQ(-1, VehicleController::engine_sound(VehicleMode::Foot));
@@ -686,10 +683,10 @@ void vehicle_controller_test() {
         CHECK(player.mover == &vehicle);
         CHECK(near(110.0f, player.eye));
         CHECK(near(365.0f, player.position.y));
-        CHECK(near(110.0f, vehicle.sphere().radius()));
+        CHECK(near(80.0f, vehicle.sphere().radius()));
 
         vehicle.enter(VehicleMode::Jeep);
-        CHECK(near(92.0f, player.eye));
+        CHECK(near(70.0f, player.eye));
         CHECK(near(55.0f, vehicle.sphere().radius()));
 
         vehicle.enter(VehicleMode::Foot);
@@ -705,7 +702,7 @@ void vehicle_controller_test() {
         VehicleController vehicle(world, player);
         vehicle.enter(VehicleMode::Jeep);
         const auto view = vehicle.view(0.0f);
-        CHECK(near(92.0f, view.eye.y));
+        CHECK(near(70.0f, view.eye.y));
         CHECK(near(0.0f, view.forward.x));
         CHECK(near(0.0f, view.forward.y));
         CHECK(near(-1.0f, view.forward.z));
@@ -715,7 +712,7 @@ void vehicle_controller_test() {
         const Vec3 at =
             cockpit.transform_point(Vec3{0.0f, 0.0f, 0.0f});
         CHECK(near(26.0f, at.x));
-        CHECK(near(70.0f, at.y));
+        CHECK(near(48.0f, at.y));
         CHECK(near(-8.0f, at.z));
     }
 
@@ -750,7 +747,7 @@ void vehicle_controller_test() {
         CHECK(vehicle.speed > 100.0f);
         CHECK(player.position.z < -50.0f);
         CHECK(near(0.0f, vehicle.wheel()));
-        CHECK((player.eye > 85.0f && player.eye < 100.0f));
+        CHECK(near(VehicleController::jeep_eye, player.eye));
         CHECK(player.mover == &vehicle);
     }
 
@@ -802,6 +799,86 @@ void vehicle_controller_test() {
     }
 }
 
+void hk_sphere_test() {
+    // 0x38e71: the HK's world body is one sphere of 80 at the eye.
+    {
+        CollisionWorld world;
+        PlayerController player(world);
+        player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+        VehicleController vehicle(world, player);
+        vehicle.enter(VehicleMode::Hk);
+        CHECK(near(80.0f, vehicle.sphere().radius()));
+        CHECK_EQ(static_cast<std::size_t>(1), vehicle.sphere().offsets().size());
+        CHECK(near(VehicleController::hk_eye, vehicle.sphere().offsets()[0].y));
+    }
+
+}
+
+void hk_turn_test() {
+    constexpr float quarter_turn = 1.5707963f;
+    // 0x131600: the mouse and keys set a target turn rate; the rate slews
+    // at 0x60000 a second to at most 0x20000 (90 degrees a second).
+    {
+        CollisionWorld world;
+        PlayerController player(world);
+        player.spawn(Vec3{0.0f, 500.0f, 0.0f}, 0.0f);
+        VehicleController vehicle(world, player);
+        vehicle.enter(VehicleMode::Hk);
+        const PlayerActions actions = vehicle_actions();
+        TickInput swipe;
+        swipe.look_x = -2000.0f;
+        float last = player.yaw;
+        for (int i = 0; i < 30; ++i) {
+            vehicle.step(player, swipe, dt, actions);
+            CHECK(player.yaw - last <= quarter_turn * dt + 1e-5f);
+            last = player.yaw;
+        }
+        // The mouse stopped: the turn runs down, it does not stop dead.
+        vehicle.step(player, TickInput{}, dt, actions);
+        CHECK(player.yaw > last);
+    }
+
+    // Held TURN LEFT: the rate builds up to 90 degrees a second.
+    {
+        CollisionWorld world;
+        PlayerController player(world);
+        player.spawn(Vec3{0.0f, 500.0f, 0.0f}, 0.0f);
+        VehicleController vehicle(world, player);
+        vehicle.enter(VehicleMode::Hk);
+        const PlayerActions actions = vehicle_actions();
+        TickInput left;
+        left.down = mask(actions.turn_left);
+        vehicle.step(player, left, dt, actions);
+        CHECK(player.yaw < quarter_turn * dt);
+        for (int i = 0; i < 90; ++i) {
+            vehicle.step(player, left, dt, actions);
+        }
+        const float before = player.yaw;
+        vehicle.step(player, left, dt, actions);
+        CHECK(near(quarter_turn * dt, player.yaw - before, 1e-4f));
+    }
+}
+
+void hk_bank_test() {
+    // Held TURN LEFT: the view banks into the turn by up to 0x80 of 2048
+    // (22.5 degrees), slewing at 0xc000 a second (0x131600, 0x1049b0).
+    {
+        CollisionWorld world;
+        PlayerController player(world);
+        player.spawn(Vec3{0.0f, 500.0f, 0.0f}, 0.0f);
+        VehicleController vehicle(world, player);
+        vehicle.enter(VehicleMode::Hk);
+        const PlayerActions actions = vehicle_actions();
+        TickInput left;
+        left.down = mask(actions.turn_left);
+        CHECK(near(0.0f, vehicle.roll()));
+        for (int i = 0; i < 92; ++i) {
+            vehicle.step(player, left, dt, actions);
+        }
+        CHECK(near(3.14159265f / 8.0f, std::fabs(vehicle.roll()), 0.01f));
+    }
+}
+
 }  // namespace
 
 TEST_SUITE("vehicles") {
@@ -836,6 +913,18 @@ TEST_CASE("vehicles: map border test") {
 
 TEST_CASE("vehicles: vehicle controller test") {
     vehicle_controller_test();
+}
+
+TEST_CASE("vehicles: hk sphere test") {
+    hk_sphere_test();
+}
+
+TEST_CASE("vehicles: hk turn test") {
+    hk_turn_test();
+}
+
+TEST_CASE("vehicles: hk bank test") {
+    hk_bank_test();
 }
 
 }  // TEST_SUITE

@@ -1,8 +1,8 @@
 #pragma once
 
 // Port of SkyNet.Game/Enemies/Difficulty.cs: the four multipliers DIFFICULTY
-// changes, and nothing else (FUN_0013b300 copies four 16.16 values out of the
-// table at 0x5c210, rows {1, 4, 7} for LOW/MED/HIGH; docs damage-hud.md): the
+// changes, and nothing else (FUN_0013bb00 copies four 16.16 values out of the
+// table at 0x5c510, rows {1, 4, 7} for LOW/MED/HIGH; docs damage-hud.md): the
 // robots' rate of fire, the damage the player's shots deal to machines, the
 // damage projectiles deal to the player, and the armour's regeneration (a
 // fraction of a full bar per second). The numbers are the Godot port's
@@ -58,8 +58,12 @@ struct Difficulty {
     }
 };
 
-inline constexpr Difficulty Difficulty::low{0.25f, 1.5f, 0.75f, 0.025f};
-inline constexpr Difficulty Difficulty::medium{0.625f, 1.25f, 1.0f, 0.015f};
-inline constexpr Difficulty Difficulty::high{1.0f, 1.0f, 1.0f, 0.0125f};
+// Armour regen is the table's 16.16 word (0x0666, 0x03d7, 0x0333).
+inline constexpr Difficulty Difficulty::low{0.25f, 1.5f, 0.75f,
+                                            0x0666 / 65536.0f};
+inline constexpr Difficulty Difficulty::medium{0.625f, 1.25f, 1.0f,
+                                               0x03d7 / 65536.0f};
+inline constexpr Difficulty Difficulty::high{1.0f, 1.0f, 1.0f,
+                                             0x0333 / 65536.0f};
 
 }  // namespace skynet::enemies

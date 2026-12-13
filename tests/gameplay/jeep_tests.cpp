@@ -24,6 +24,10 @@
 #include "retroeng/physics/triangle_grid.h"
 #include "formats/game_data.h"
 #include "formats/map_file.h"
+#include "gameplay/campaign/campaign_controls.h"
+#include "gameplay/campaign/game_session.h"
+#include "gameplay/campaign/save_game.h"
+#include "gameplay/vehicles/vehicle_rig.h"
 #include "world/collision/level_collision.h"
 #include "gameplay/player/player_controller.h"
 #include "gameplay/vehicles/map_border.h"
@@ -61,6 +65,10 @@ namespace {
 constexpr float dt = 1.0f / 60.0f;
 constexpr float pi = 3.14159265f;
 constexpr float dos_angle = pi / 1024.0f;
+/// Thirty seconds of the game's 60 Hz ticks: from the town over the moat.
+constexpr int moat_ticks = 1800;
+/// West of the moat's far shelf edge.
+constexpr float moat_past_x = 32900.0f;
 
 bool near(float expected, float actual, float tolerance) {
     return std::fabs(expected - actual) <= tolerance;
@@ -111,6 +119,17 @@ std::vector<Triangle> slope(float sx, float sz, float half = 20000.0f) {
     return {Triangle{p(-half, -half), p(half, -half), p(half, half), -1},
             Triangle{p(-half, -half), p(half, half), p(-half, half), -1}};
 }
+
+/// A level quad at height `y` over x0..x1, z0..z1 owned by `owner` (-1:
+/// the terrain, else a map record: a mesh).
+void quad(std::vector<Triangle>& into, float x0, float x1, float z0, float z1,
+          float y, int owner) {
+    into.push_back(Triangle{{x0, y, z0}, {x1, y, z0}, {x1, y, z1}, owner});
+    into.push_back(Triangle{{x0, y, z0}, {x1, y, z1}, {x0, y, z1}, owner});
+}
+
+/// A mesh record's owner in the tests.
+constexpr int mesh_owner = 100;
 
 void run(PlayerController& body, int ticks, const TickInput& input) {
     const PlayerActions actions = keys();
@@ -174,6 +193,91 @@ std::optional<skynet::LevelCollisionLoad> shock_map_20() {
         return std::nullopt;
     }
     return LevelCollision::load(*data, 20);
+}
+
+/// Future Shock's data with SkyNET's, when both are installed.
+std::unique_ptr<skynet::formats::GameData> shock_data() {
+    const std::string dir = real_data_folder();
+    if (dir.empty()) {
+        return nullptr;
+    }
+    const std::optional<std::string> fs =
+        skynet::formats::GameDataLocator::other_game_dir(dir);
+    if (!fs) {
+        return nullptr;
+    }
+    return skynet::formats::GameData::open(*fs, dir);
+}
+
+/// #103 (tests/saves/issue103-map020.sav): Future Shock MAP.020, the jeep
+/// parked in the town east of the moat, facing it. Held flat out it runs
+/// up the ramp to the lip (x 33800, y 730); the shelf beyond the moat
+/// starts at x 33110, y 554.
+enum class RunUp {
+    /// The save's own: about 466 u/s at the ramp's foot.
+    Save,
+    /// A straight run-up: top speed at the ramp's foot.
+    Full,
+};
+
+/// What one drive at the moat measured.
+struct MoatRun {
+    /// The lowest the car went west of the lip.
+    float bottom = 1e30f;
+    /// The speed at the lip and 70 past it (the rear axle's distance).
+    float at_lip = 0.0f;
+    float past_lip = 0.0f;
+    Vec3 end;
+};
+
+constexpr float ramp_foot_x = 34300.0f;
+constexpr float lip_x = 33800.0f;
+/// Where the rear axle (70 behind the centre, DOS 0x135600) leaves the lip.
+constexpr float rear_off_lip_x = lip_x - 70.0f;
+
+std::optional<MoatRun> drive_the_moat(RunUp run_up) {
+    const std::unique_ptr<skynet::formats::GameData> data = shock_data();
+    if (!data) {
+        return std::nullopt;
+    }
+
+    const std::vector<std::uint8_t> bytes = read_file(
+        std::string(SKYNET_TEST_SOURCE) + "/saves/issue103-map020.sav");
+    REQUIRE(!bytes.empty());
+    skynet::campaign::GameSession session(*data);
+    skynet::vehicles::VehicleRig rig(session);
+    session.load(skynet::campaign::SaveFile::read(bytes));
+    session.soldier().god = true;
+    REQUIRE(rig.mode() == VehicleMode::Jeep);
+
+    const skynet::campaign::CampaignControls controls =
+        skynet::campaign::CampaignControls::create();
+    TickInput gas;
+    gas.down |= TickInput::bit(controls.forward);
+    const PlayerController& body = session.player();
+    VehicleController& car = rig.controller();
+    MoatRun out;
+    bool boosted = false;
+    for (int t = 0; t < moat_ticks && body.position.x > moat_past_x; ++t) {
+        const float was_x = body.position.x;
+        controls.tick(session, gas);
+        const float x = body.position.x;
+        if (run_up == RunUp::Full && !boosted && x < ramp_foot_x) {
+            car.speed = VehicleController::jeep_max_speed;
+            boosted = true;
+        }
+        if (was_x >= lip_x && x < lip_x) {
+            out.at_lip = car.speed;
+        }
+        if (was_x >= rear_off_lip_x && x < rear_off_lip_x) {
+            out.past_lip = car.speed;
+        }
+        if (x < lip_x) {
+            out.bottom = std::min(out.bottom, body.position.y);
+        }
+    }
+    out.end = body.position;
+    return out;
 }
 
 // ---- jeep ------------------------------------------------------------------
@@ -280,8 +384,133 @@ void jumps_the_mission_2_moat() {
         bottom = std::min(bottom, body.position.y);
     }
 
-    CHECK(body.position.x < 33050.0f);
+    // The front wheels take the shelf from under its edge (x 33110).
+    CHECK(body.position.x < 33110.0f);
     CHECK(bottom > 300.0f);
+}
+
+/// DOS v1.01 0x135f71 / probe 0x138d00 (ecx -0x3c): a falling wheel lands
+/// on a mesh top up to 60 over it; the car stands on the higher diagonal's
+/// mean (0x136045). The strip lies under the front-left wheel (40 left,
+/// 70 ahead) clear of the hull's spheres.
+float front_left_on_mesh(float height) {
+    std::vector<Triangle> ground = flat();
+    quad(ground, -55.0f, -32.0f, -80.0f, -60.0f, height, mesh_owner);
+    TriangleGrid grid(std::move(ground));
+    CollisionWorld world;
+    world.add(grid);
+    PlayerController body(world);
+    body.spawn(Vec3{}, 0.0f);
+    VehicleController car(world, body);
+    car.enter(VehicleMode::Jeep);
+    run(body, 1, hold());  // one tick: the car only starts to roll back
+    return body.position.y;
+}
+
+void front_wheel_steps_up_60() {
+    CHECK(near(59.0f / 2.0f, front_left_on_mesh(59.0f), 0.01f));
+    CHECK(near(0.0f, front_left_on_mesh(61.0f), 0.01f));
+}
+
+/// Terrain to z -10, a pit beyond: the car at the origin facing `yaw` has one
+/// pair of wheels (70 ahead or behind) over the pit.
+std::vector<Triangle> ledge() {
+    std::vector<Triangle> ground = flat(-2000.0f);
+    quad(ground, -2000.0f, 2000.0f, -10.0f, 2000.0f, 0.0f, -1);
+    return ground;
+}
+
+/// DOS v1.01 0x135727 / 0x13588d: the throttle needs a rear wheel down,
+/// the steering keys a front one (the rear pair drives past a lip).
+void rear_drives_front_steers() {
+    Ride over(VehicleMode::Jeep, ledge(), 0.0f);  // front pair over the pit
+    CHECK_EQ(0, over.car.front_down());
+    CHECK_EQ(2, over.car.rear_down());
+    over.car.speed = 0.0f;
+    run(over.body, 1, hold({keys().forward, keys().right}));
+    CHECK(over.car.speed >= VehicleController::jeep_accel * dt);
+    CHECK_EQ(0.0f, over.car.wheel());
+
+    Ride back(VehicleMode::Jeep, ledge(), 0.0f);
+    back.body.spawn(Vec3{0.0f, 0.0f, 0.0f}, pi);  // rear pair over the pit
+    back.car.enter(VehicleMode::Jeep);
+    run(back.body, 30, hold());
+    CHECK_EQ(2, back.car.front_down());
+    CHECK_EQ(0, back.car.rear_down());
+    back.car.speed = 0.0f;
+    run(back.body, 1, hold({keys().forward, keys().right}));
+    CHECK(back.car.speed < 1.0f);
+    CHECK(back.car.wheel() > 0.0f);
+}
+
+/// DOS v1.01 0x135f9b: a landing wheel goes back up at a third of its fall
+/// (the reciprocal table 0x35c80[3]).
+void landing_bounces_a_third() {
+    Ride r(VehicleMode::Jeep, 100.0f);
+    float falling = 0.0f;
+    for (int i = 0; i < 120 && !r.car.on_floor(); ++i) {
+        falling = r.body.velocity.y;
+        run(r.body, 1, hold());
+    }
+
+    REQUIRE(r.car.on_floor());
+    const float impact = falling - VehicleController::jeep_gravity * dt;
+    run(r.body, 1, hold());
+    CHECK(near(-impact / 3.0f - VehicleController::jeep_gravity * dt,
+               r.body.velocity.y, 0.5f));
+}
+
+/// DOS v1.01 0x13627e / 0x135db4: the hull touching a mesh undoes the tick,
+/// negates the speed and centres the wheel; the terrain never stops it.
+void hull_bounces_off_a_mesh() {
+    std::vector<Triangle> ground = flat();
+    ground.push_back(Triangle{{-500.0f, 0.0f, -300.0f},
+                              {500.0f, 0.0f, -300.0f},
+                              {500.0f, 300.0f, -300.0f}, mesh_owner});
+    ground.push_back(Triangle{{-500.0f, 0.0f, -300.0f},
+                              {500.0f, 300.0f, -300.0f},
+                              {-500.0f, 300.0f, -300.0f}, mesh_owner});
+    Ride r(VehicleMode::Jeep, std::move(ground), 0.0f);
+    r.car.speed = 300.0f;
+    int crashes = 0;
+    r.car.sound = [&crashes](int id) {
+        crashes += id == VehicleController::sound_crash ? 1 : 0;
+    };
+    float fastest_back = 0.0f;
+    for (int i = 0; i < 120; ++i) {
+        run(r.body, 1, hold());
+        fastest_back = std::min(fastest_back, r.car.speed);
+    }
+
+    CHECK(r.body.position.z > -300.0f + 90.0f);
+    CHECK(fastest_back < -150.0f);
+    CHECK_EQ(1, crashes);
+}
+
+/// #103, DOS v1.01 0x135727 / 0x136045: past the lip the rear wheels
+/// still drive and the nose drops, so the car gains speed until its rear
+/// axle leaves (70 on). The port's one sphere left the lip and coasted.
+void drives_off_the_lip_from_103() {
+    const std::optional<MoatRun> run = drive_the_moat(RunUp::Save);
+    if (!run) {
+        return;
+    }
+
+    CHECK(run->at_lip > 0.0f);
+    CHECK(run->past_lip > run->at_lip + 10.0f);
+}
+
+/// #103: with a straight run-up the car flies the moat and its front
+/// wheels take the far shelf (from up to 60 under its edge, 0x135f71); it
+/// never drops into the moat and drives on west.
+void clears_the_moat_from_103() {
+    const std::optional<MoatRun> run = drive_the_moat(RunUp::Full);
+    if (!run) {
+        return;
+    }
+
+    CHECK(run->end.x <= moat_past_x);
+    CHECK(run->bottom > 450.0f);
 }
 
 /// DOS v1.01 0x135dec moves the car by its speed in x/z alone; the wheels
@@ -341,10 +570,11 @@ void leans_toward_lower_side() {
     CHECK(up.x > 0.1f);
 }
 
+/// Parked on the slope the car rolls back and its wheels hop (DOS), so the
+/// nose is checked, not the contact.
 void nose_rises_uphill() {
     Ride r(VehicleMode::Jeep, slope(0.0f, -0.3f));  // ground rises ahead
     const auto view = r.car.view(1.0f);
-    CHECK(r.car.on_floor());
     CHECK(view.forward.y > 0.1f);
 }
 
@@ -396,8 +626,8 @@ void leans_into_a_turn() {
 /// #51: the turret's and the HK's view (and cockpit) take the mouse before
 /// the tick, and the next tick turns them by that motion: no jump back.
 void view_shows_mouse_before_tick() {
-    const std::pair<VehicleMode, float> cases[] = {{VehicleMode::Jeep, 1.0f},
-                                                   {VehicleMode::Hk, 300.0f}};
+    // The HK's mouse only sets a turn rate (0x131600): nothing to latch.
+    const std::pair<VehicleMode, float> cases[] = {{VehicleMode::Jeep, 1.0f}};
     for (const auto& [mode, y] : cases) {
         Ride r(mode, y);
         run(r.body, 1, look(100.0f, 40.0f));
@@ -554,6 +784,30 @@ TEST_CASE("jeep: no launch from ramp") {
 
 TEST_CASE("jeep: jumps the mission 2 moat") {
     jumps_the_mission_2_moat();
+}
+
+TEST_CASE("jeep: front wheel steps up 60") {
+    front_wheel_steps_up_60();
+}
+
+TEST_CASE("jeep: rear drives, front steers") {
+    rear_drives_front_steers();
+}
+
+TEST_CASE("jeep: landing bounces a third") {
+    landing_bounces_a_third();
+}
+
+TEST_CASE("jeep: hull bounces off a mesh") {
+    hull_bounces_off_a_mesh();
+}
+
+TEST_CASE("jeep: drives off the lip from #103") {
+    drives_off_the_lip_from_103();
+}
+
+TEST_CASE("jeep: clears the moat from #103") {
+    clears_the_moat_from_103();
 }
 
 TEST_CASE("jeep: keeps ground speed uphill") {

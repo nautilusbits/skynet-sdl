@@ -252,7 +252,7 @@ constexpr ItemHelp details[] = {
     {"act", "Action",
      "What happens when this trigger fires: a door opens, a lamp switches, "
      "a mission goal is met...",
-     "The record's act byte, run by the handler table at 0x59b00."},
+     "The record's act byte, run by the handler table at 0x59e00."},
     {"next", "Then triggers",
      "The object set off after this one. Use Pick in view below or drag an "
      "Outliner row here.",

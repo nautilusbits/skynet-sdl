@@ -227,6 +227,8 @@ BotBrain& DmBots::brain(int id) {
         // The class's pace (BALANCED's TERMINATOR runs at 0.9), as a player's
         // own body.
         b->body().class_speed = host_.server().speed_of(id);
+        b->body().head_bob = player::HeadBob::Off;
+        b->body().foot = player::FootRules::Arena;
         found = brains_.emplace(id, std::move(b)).first;
     }
     return *found->second;

@@ -118,12 +118,13 @@ class WeaponSystem {
 public:
     /// DOS adds 20 to every muzzle's z (FUN_00125caf).
     static constexpr float muzzle_ahead = 20.0f;
-    /// The hitscan ray's reach, and how far the aim point is looked for.
+    /// A network game's bullet ray's reach (the soldier's own bullets fly as
+    /// shots, 0x1261b1), and how far the aim point is looked for.
     static constexpr float hitscan_reach = 60000.0f;
+    /// A robot's bullet with no speed of its own flies at the soldier's
+    /// (weapon +0x18 of the guns).
+    static constexpr float bullet_speed = 4500.0f;
     static constexpr float aim_reach = 20000.0f;
-    /// The pipe's swing starts this far ahead of the eye (Godot's
-    /// _melee_hit).
-    static constexpr float melee_start = 40.0f;
     /// The bullet impact puff's radius (Godot's hitscan Explosion.spawn).
     static constexpr float puff_radius = 40.0f;
     /// Thrown and lobbed bodies burst at this radius (grenade.gd).
@@ -152,7 +153,7 @@ public:
     static constexpr retroeng::Vec3 flash_at_gun{15.0f, 12.0f, 40.0f};
     /// Each bounce of a thrown item plays this (jmpmet.raw).
     static constexpr int bounce_sound = audio::SoundIds::jump_metal;
-    /// The difficulty's damage to enemies (0x5c210 column 2): LOW 1.5,
+    /// The difficulty's damage to enemies (0x5c510 column 2): LOW 1.5,
     /// MED 1.25, HIGH 1.0.
     static constexpr std::array<float, 3> damage_to_enemies_by_difficulty{
         1.5f, 1.25f, 1.0f};
@@ -164,12 +165,28 @@ public:
 private:
     /// The satchel's ammo type (DOS compares the shot's type with 0x14).
     static constexpr int satchel_ammo = 20;
+    /// A shot's explosion blasts this long after it is queued: its clock
+    /// starts at 0 (0x12420f), runs at 0x180 a second and blasts at 0x90
+    /// (0x12433a).
+    static constexpr float blast_delay = 0x90 / static_cast<float>(0x180);
+
+    /// A shot's blast waiting for its explosion's clock.
+    struct QueuedBlast {
+        retroeng::Vec3 at;
+        float strength = 0.0f;
+        int weapon = -1;
+        float wait = blast_delay;
+    };
     /// A planted satchel's wait: 360 x 16 clock steps at 0x180 (384) a second.
     static constexpr float satchel_fuse = 360.0f * 16.0f / 0x180;
     /// DOS's soldier on foot (table 0x38df9, copied by 0x1228ae): three
     /// spheres of body_radius this far under his eye; a shot at the eye
-    /// strikes the top one (0x145232).
+    /// strikes the top one (0x145232). Crouching, 0x12bffa puts the lower two
+    /// at (eye - 20) / 2 and eye - 20 under it.
     static constexpr std::array<float, 3> body_drops{7.0f, 23.0f, 40.0f};
+    static constexpr float crouch_drop_cut = 20.0f;
+    /// The recoil winds back this fast (0x500000 in 16.16, 0x117d1a).
+    static constexpr float recoil_return = 80.0f;
     static constexpr float body_radius = 15.0f;
 
 public:
@@ -238,6 +255,11 @@ public:
     /// shows it.
     Damageable* lock() const { return lock_; }
 
+    /// The camera's recoil offset (render only): a shot sets it to the view
+    /// direction x weapon +0x20 (0x126582), it winds back at recoil_return
+    /// (0x117d1a) and the camera adds it to the eye (0x117acc).
+    retroeng::Vec3 recoil() const { return recoil_; }
+
     /// The rocket eye (docs rocket-eye.md): 120 behind and 10 above the
     /// followed rocket, looking along its flight; null when no rocket is
     /// followed.
@@ -287,6 +309,12 @@ public:
     void enemy_fire(Damageable& source, const AmmoRecord& ammo,
                     const retroeng::Vec3& muzzle, const retroeng::Vec3& dir,
                     float speed, EffectKind flash = EffectKind::Flash);
+
+    /// A robot's dropped body (the bomber's bomb, 0x122f64): ammo `ammo` let
+    /// go at `at` with `velocity`, falling `fall` units/s^2; no flash.
+    void enemy_drop(Damageable& source, const AmmoRecord& ammo,
+                    const retroeng::Vec3& at, const retroeng::Vec3& velocity,
+                    float fall);
 
     /// A blast's points at a distance and a target's pad (0: none).
     using BlastFalloff = std::function<float(float, float)>;
@@ -367,17 +395,19 @@ private:
                int& owner, Damageable*& target,
                Damageable* ignore = nullptr, bool hostile = false) const;
 
-    void hitscan(const retroeng::Vec3& eye, const retroeng::Vec3& fwd,
-                 const WeaponRecord& w, const AmmoRecord& ammo);
-    /// The pipe: one ray from just ahead of the eye up to the ammo's reach
-    /// (120); the blow sounds (ammo +0x20, PIPEHIT1) wherever it lands, prop
-    /// or machine.
-    void melee(const Shooter& s, const WeaponRecord& w,
-               const AmmoRecord& ammo, const retroeng::Vec3& fwd);
+    /// A bullet's end on something (DOS FUN_0012311f): the direct hit, the
+    /// puff on anything but the soldier, the pieces and a queued blast.
+    void bullet_hit(const Projectile& p, const retroeng::Vec3& at,
+                    const retroeng::Vec3& normal, Damageable* target,
+                    int owner);
     void launch(const WeaponRecord& w, const AmmoRecord& ammo,
                 const retroeng::Vec3& from, const retroeng::Vec3& velocity,
                 bool follow);
     void step_projectiles(float dt);
+    /// Queues a shot's blast (blast_delay later).
+    void queue_blast(const retroeng::Vec3& at, float strength, int weapon);
+    /// Runs the queued blasts' clocks; the due ones go off.
+    void step_blasts(float dt);
     /// A shot's end on something: the direct hit, the blast, the effect and the
     /// sound.
     void detonate(Projectile& p, const retroeng::Vec3& at,
@@ -416,6 +446,7 @@ private:
     DamageTargets owned_targets_;
     DamageTargets* targets_ = nullptr;
     std::vector<Projectile> projectiles_;
+    std::vector<QueuedBlast> queued_;
     std::vector<Effect> effects_;
     std::vector<ImpactFlash> impacts_;
     std::vector<BulletPuff> puffs_;
@@ -423,6 +454,7 @@ private:
     int puff_seed_ = 0;
     Damageable* lock_ = nullptr;
     retroeng::Vec3 eye_;
+    retroeng::Vec3 recoil_;
 };
 
 }  // namespace skynet::weapons

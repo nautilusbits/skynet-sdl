@@ -63,17 +63,12 @@ public:
     behaviour::EffectLog& log() { return *log_; }
     const behaviour::EffectLog& log() const { return *log_; }
 
-    /// One press: a wall button by the crosshair, a gate by its own handler
-    /// with the eye on it; then the movers arrive with the player away.
+    /// One press: a gate by its own handler with the eye on it; then the
+    /// movers arrive with the player away.
     std::vector<std::string> press(const formats::MapEntity& entity,
                                    const retroeng::Vec3& eye);
     /// The feet on floor pad `off` for a tick, then the movers arrive.
     std::vector<std::string> walk(int off);
-    /// The feet at doorway `feet` for a tick (it arms); what that did.
-    std::vector<std::string> touch(const retroeng::Vec3& feet);
-    /// The key with the feet at doorway `feet` (it takes the exit), the movers
-    /// arriving.
-    std::vector<std::string> take_exit(const retroeng::Vec3& feet);
     /// A hit of `damage` on `off`, then the movers arrive.
     std::vector<std::string> shoot(int off, float damage);
     /// Relay `off` switched on (when off), then one objective taken; the

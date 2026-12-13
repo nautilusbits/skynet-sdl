@@ -174,16 +174,7 @@ bool Driver::is_wall_button(const formats::MapEntity& entity) {
 
 std::vector<std::string> Driver::press(const formats::MapEntity& entity,
                                        const retroeng::Vec3& eye) {
-    if (is_wall_button(entity)) {
-        behaviour::PlayerProbe probe;
-        probe.feet = away;
-        probe.eye = away;
-        probe.use_pressed = true;
-        probe.aimed_owner = entity.file_offset;
-        tick(probe);
-    } else {
-        behaviour_->prox_use(entity.file_offset, eye);
-    }
+    behaviour_->prox_use(entity.file_offset, eye);
     settle();
     return drain();
 }
@@ -195,24 +186,6 @@ std::vector<std::string> Driver::walk(int off) {
     probe.floor_owner = off;
     tick(probe);
     settle();
-    return drain();
-}
-
-std::vector<std::string> Driver::touch(const retroeng::Vec3& feet) {
-    behaviour::PlayerProbe probe;
-    probe.feet = feet;
-    probe.eye = away;
-    tick(probe);
-    return drain();
-}
-
-std::vector<std::string> Driver::take_exit(const retroeng::Vec3& feet) {
-    behaviour::PlayerProbe probe;
-    probe.feet = feet;
-    probe.eye = away;
-    probe.use_pressed = true;
-    tick(probe);
-    settle(1.0f, feet, away);
     return drain();
 }
 
@@ -452,9 +425,8 @@ std::optional<FireResult> TriggerFire::fire(
     } else if (fire_mode == "use" || fire_mode == "prox") {
         effects = driver.press(*entity, at);
     } else if (fire_mode == "exit") {
-        effects = driver.touch(at);
-        const std::vector<std::string> taken = driver.take_exit(at);
-        effects.insert(effects.end(), taken.begin(), taken.end());
+        // Its chain's rise: nothing else takes a doorway (0x138081).
+        effects = driver.chain(key);
     } else if (fire_mode == "shot_each") {
         effects = driver.shoot(key, 1.0f);
     } else if (fire_mode == "shot_death") {

@@ -502,11 +502,12 @@ void ModsScreen::draw_info(MenuPainter& p) {
     if (is_system(*mod)) {
         title += "  (SYSTEM)";
     }
-    p.text(DosDialog::font, fit(p, title, width), x, y, MenuPainter::text_green);
+    p.text(DosDialog::font, fit(p, title, width), x, y, MenuPainter::text_green,
+           retroeng::render::TextAlign::left, hud::TextOrigin::utf8);
     y += static_cast<float>(line);
     if (mod->manifest && mod->manifest->author) {
         p.text(DosDialog::font, fit(p, "BY " + upper(*mod->manifest->author), width),
-               x, y, MenuPainter::text_pale);
+               x, y, MenuPainter::text_pale, retroeng::render::TextAlign::left, hud::TextOrigin::utf8);
         y += static_cast<float>(line);
     }
 
@@ -526,7 +527,7 @@ void ModsScreen::draw_info(MenuPainter& p) {
         if (i == room - 1 && static_cast<int>(lines.size()) > room) {
             shown = fit(p, shown + " ...", width);
         }
-        p.text(DosDialog::font, shown, x, y, colour);
+        p.text(DosDialog::font, shown, x, y, colour, retroeng::render::TextAlign::left, hud::TextOrigin::utf8);
         y += static_cast<float>(line);
     }
 
@@ -581,7 +582,7 @@ void ModsScreen::draw(MenuPainter& p) {
                fit(p, upper(mod.name),
                    row.width - toggle_width - kind_width - 10),
                static_cast<float>(row.x + toggle_width + 3),
-               static_cast<float>(row.y + 2), colour);
+               static_cast<float>(row.y + 2), colour, retroeng::render::TextAlign::left, hud::TextOrigin::utf8);
         p.text(DosDialog::font, kind_text,
                static_cast<float>(row.right()) - 2.0f,
                static_cast<float>(row.y + 2), DosDialog::greyed,
@@ -615,7 +616,8 @@ void ModsScreen::draw(MenuPainter& p) {
     }
 
     if (std::optional<std::string> text = note()) {
-        p.text_in(DosDialog::font, *text, at(note_rect), DosDialog::pending);
+        p.text_in(DosDialog::font, *text, at(note_rect), DosDialog::pending,
+                  hud::TextOrigin::utf8);
     }
 
     if (!p.image_part(MenuLayout::options_image, MenuLayout::menu_palette,

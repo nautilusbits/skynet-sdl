@@ -139,6 +139,12 @@ void EditorAssets::frame(const retroeng::Vec2& at, const retroeng::Vec2& size,
         prefs_file_.mark();
     }
 
+    // The thumbnail size: the panel keeps none across runs.
+    if (assets_panel_->thumb_size() != prefs_.asset_thumb) {
+        prefs_.asset_thumb = assets_panel_->thumb_size();
+        prefs_file_.mark();
+    }
+
     if (open) {
         return;
     }
@@ -373,6 +379,7 @@ void EditorAssets::from_prefs() {
     browser.set_origin(prefs_.asset_origin);
     browser.set_scope_only(prefs_.asset_map_only);
     browser.set_filter(prefs_.asset_search);
+    assets_panel_->set_thumb_size(prefs_.asset_thumb);
 }
 
 void EditorAssets::run_command(const std::string& line) {

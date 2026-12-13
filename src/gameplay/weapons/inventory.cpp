@@ -8,7 +8,8 @@ namespace skynet::weapons {
 Inventory::Inventory(const WeaponTable& table)
     : table_(table),
       owned_(table.weapons.size(), false),
-      pools_(table.pools.size(), 0) {
+      pools_(table.pools.size(), 0),
+      cooldowns_(table.weapons.size(), 0.0f) {
     reset();
 }
 
@@ -29,8 +30,10 @@ void Inventory::reset() {
 
     primary_ = owns(default_primary) ? default_primary : 0;
     thrown_ = default_thrown;
-    fire_cooldown_ = 0.0f;
+    std::fill(cooldowns_.begin(), cooldowns_.end(), 0.0f);
+    mounted_cooldown_ = 0.0f;
     throw_cooldown_ = 0.0f;
+    since_select_ = since_thrown_ = switch_lock;
     group_ = -1;
 }
 
@@ -49,8 +52,10 @@ void Inventory::restore(const InventoryState& state) {
     }
     primary_ = state.primary;
     thrown_ = state.thrown;
-    fire_cooldown_ = 0.0f;
+    std::fill(cooldowns_.begin(), cooldowns_.end(), 0.0f);
+    mounted_cooldown_ = 0.0f;
     throw_cooldown_ = 0.0f;
+    since_select_ = since_thrown_ = switch_lock;
     group_ = -1;
 }
 
@@ -71,6 +76,8 @@ void Inventory::take(int record) {
     }
 
     owned_[static_cast<std::size_t>(record)] = false;
+    // A gun taken away leaves the hand at once.
+    since_select_ = switch_lock;
     if (primary_ == record && !cycle(1)) {
         primary_ = owns(default_primary) ? default_primary : 0;
     }
@@ -108,29 +115,51 @@ int Inventory::ammo_for(int record) const {
     return weapon.pool < 0 ? -1 : pool(weapon.pool);
 }
 
-void Inventory::tick(float seconds) {
+float Inventory::fire_cooldown() const { return wait_of(primary_); }
+
+float& Inventory::wait_of(int record) {
+    return record >= WeaponTable::first_vehicle ||
+                   static_cast<std::size_t>(record) >= cooldowns_.size()
+               ? mounted_cooldown_
+               : cooldowns_[static_cast<std::size_t>(record)];
+}
+
+float Inventory::wait_of(int record) const {
+    return const_cast<Inventory*>(this)->wait_of(record);
+}
+
+void Inventory::count_down(float& wait, float seconds) {
     // A tick's float steps leave crumbs (0.2 - 12 * 1/60 ~ 1e-8): those count
     // as ready. The tick that runs a cooldown out keeps its overshoot (< 0)
     // for a held trigger's next shot, so 60 Hz ticks average DOS's 35 fps gap;
     // unused, it rests at 0 the next tick.
-    const float left = fire_cooldown_ - seconds;
-    if (fire_cooldown_ <= 0.0f) {
-        fire_cooldown_ = 0.0f;
+    const float left = wait - seconds;
+    if (wait <= 0.0f) {
+        wait = 0.0f;
     } else {
-        fire_cooldown_ = left > epsilon ? left : std::min(left, 0.0f);
+        wait = left > epsilon ? left : std::min(left, 0.0f);
     }
+}
+
+void Inventory::tick(float seconds) {
+    // 0x125b76: only the record in hand counts down.
+    count_down(wait_of(primary_), seconds);
+    count_down(mounted_cooldown_, seconds);
     throw_cooldown_ =
         throw_cooldown_ - seconds > epsilon ? throw_cooldown_ - seconds : 0.0f;
+    since_select_ += seconds;
+    since_thrown_ += seconds;
 }
 
 bool Inventory::select(int record) {
     if (record == primary_ || !owns(record) ||
-        record >= static_cast<int>(table_.weapons.size())) {
+        record >= static_cast<int>(table_.weapons.size()) ||
+        since_select_ < switch_lock) {
         return false;
     }
 
     primary_ = record;
-    fire_cooldown_ = std::max(fire_cooldown_, select_delay);
+    since_select_ = 0.0f;
     return true;
 }
 
@@ -195,11 +224,14 @@ bool Inventory::cycle_thrown() {
 
 bool Inventory::select_thrown(int record) {
     if (record == thrown_ || !owns(record) || record < WeaponTable::first_thrown ||
-        record > WeaponTable::last_thrown) {
+        record > WeaponTable::last_thrown || since_thrown_ < switch_lock) {
         return false;
     }
 
+    // 0x125a85 zeroes the new item's cooldown.
     thrown_ = record;
+    throw_cooldown_ = 0.0f;
+    since_thrown_ = 0.0f;
     return true;
 }
 
@@ -208,14 +240,17 @@ FireResult Inventory::try_fire(int record) {
         return FireResult::NotOwned;
     }
 
-    if (fire_cooldown_ > 0.0f) {
+    float& wait = wait_of(record);
+    if (wait > 0.0f) {
         return FireResult::Cooling;
     }
 
     const WeaponRecord& weapon =
         table_.weapons[static_cast<std::size_t>(record)];
+    // 0x1261b1 re-arms the wait before it looks at the pool: dry clicks
+    // repeat at the weapon's own rate.
+    wait += weapon.cooldown();
     if (weapon.pool >= 0 && pool(weapon.pool) < weapon.cost) {
-        fire_cooldown_ = dry_delay;
         return FireResult::Dry;
     }
 
@@ -223,7 +258,6 @@ FireResult Inventory::try_fire(int record) {
         pools_[static_cast<std::size_t>(weapon.pool)] -= weapon.cost;
     }
 
-    fire_cooldown_ += weapon.cooldown();
     return FireResult::Fired;
 }
 

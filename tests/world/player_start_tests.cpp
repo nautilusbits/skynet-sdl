@@ -369,6 +369,37 @@ void clear_test() {
     CHECK(near_vec(Vec3{500.0f, 0.0f, -500.0f}, dropped));
 }
 
+/// A floor slab at `y`, 2000 wide round the origin, facing `up` or down.
+TriangleGrid slab(float y, bool up) {
+    const Vec3 a{-1000.0f, y, -1000.0f};
+    const Vec3 b{1000.0f, y, -1000.0f};
+    const Vec3 c{1000.0f, y, 1000.0f};
+    const Vec3 d{-1000.0f, y, 1000.0f};
+    return up ? TriangleGrid(std::vector<Triangle>{Triangle{a, d, c, 0},
+                                                   Triangle{a, c, b, 0}})
+              : TriangleGrid(std::vector<Triangle>{Triangle{a, b, c, 0},
+                                                   Triangle{a, c, d, 0}});
+}
+
+/// DOS's foot init probes once at the arrival (v1.01 0x12c10c): from 0x50
+/// over the feet to 0x64 under them, faces that look up only. A floor out
+/// of that reach leaves the feet where they are; nothing moves him aside.
+void ground_test() {
+    const Vec3 feet{0.0f, 500.0f, 0.0f};
+    const auto stand = [&feet](float y, bool up) {
+        TriangleGrid floor = slab(y, up);
+        CollisionWorld world;
+        world.add(floor);
+        return PlayerStart::ground(world, nullptr, feet);
+    };
+
+    CHECK(near_vec(Vec3{0.0f, 560.0f, 0.0f}, stand(560.0f, true)));
+    CHECK(near_vec(Vec3{0.0f, 410.0f, 0.0f}, stand(410.0f, true)));
+    CHECK(near_vec(feet, stand(390.0f, true)));
+    CHECK(near_vec(feet, stand(590.0f, true)));
+    CHECK(near_vec(feet, stand(540.0f, false)));
+}
+
 }  // namespace
 
 TEST_SUITE("player_start") {
@@ -395,6 +426,10 @@ TEST_CASE("player_start: find first set test") {
 
 TEST_CASE("player_start: clear test") {
     clear_test();
+}
+
+TEST_CASE("player_start: ground test") {
+    ground_test();
 }
 
 }  // TEST_SUITE

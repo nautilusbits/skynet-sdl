@@ -22,6 +22,7 @@
 #include "audio/sound_bank.h"
 #include "gameplay/campaign/game_session.h"
 #include "gameplay/enemies/difficulty.h"
+#include "gameplay/vehicles/vehicle_rig.h"
 #include "gameplay/weapons/weapon_system.h"
 #include "net/dm_game.h"
 #include "render/actors/enemy_renderer.h"
@@ -167,6 +168,10 @@ void AppHost::apply_look(const MenuSettings& settings, LookScope scope) {
                             ? audio::SoundBank::Rules::Enhanced
                             : audio::SoundBank::Rules::Dos;
     }
+    // ENHANCED softens the jeep's tilt; ORIGINAL keeps DOS's whole angle.
+    context_->vehicles().controller().tilt =
+        settings.look == Look::Enhanced ? vehicles::JeepTilt::Softened
+                                        : vehicles::JeepTilt::Dos;
     // The capture's copy (it must not read the renderer's).
     lit_shadows_.reset();
     if (lighting) {

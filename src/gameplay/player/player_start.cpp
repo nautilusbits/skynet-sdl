@@ -9,7 +9,6 @@
 
 #include "formats/map_file.h"
 #include "formats/wld_terrain.h"
-#include "gameplay/player/player_controller.h"
 #include "retroeng/physics/intersect.h"
 
 namespace skynet {
@@ -33,12 +32,13 @@ constexpr float chest_height = 60.0f;
 /// How far below a blocked marker its floor is looked for.
 constexpr float floor_reach = 120.0f;
 
-/// How far over the feet DOS looks for the floor: 0x4B over the marker, whose
-/// feet sit 0x10 under it.
-constexpr float floor_rise = 0x4B + 0x10;
+/// How far over the feet DOS looks for the floor (0x12c02f: from 0x50 over
+/// its marker list's point, which is the feet, marker Y + 0x10 by 0x11c719).
+/// A roof just out of it stays over him (#102: FS MAP.050's sewer pipe).
+constexpr float floor_rise = 0x50;
 
-/// How far under the feet the floor is looked for.
-constexpr float ground_reach = 4096.0f;
+/// How far under the feet DOS looks for the floor (0x12c111).
+constexpr float floor_drop = 0x64;
 
 /// The Godot port's search rings around the spawn marker, nearest first.
 constexpr std::array<float, 7> k_rings{0.0f, 50.0f, 100.0f, 200.0f,
@@ -269,41 +269,23 @@ Vec3 PlayerStart::clear(CollisionWorld& world, const SphereBody& body,
     return feet;
 }
 
-Vec3 PlayerStart::raise(CollisionWorld& world, const SphereBody& body,
-                        const Vec3& feet) {
-    // Down from floor_rise over the feet: a hit is a floor at or over them,
-    // e.g. MAP.280 set 46, 6 units under a ramp.
-    const Vec3 top = feet + Vec3{0.0f, floor_rise, 0.0f};
-    const std::optional<Vec3> floor = floor_under(world, top, floor_rise);
-    if (!floor) {
-        return feet;
-    }
-
-    // Out of the slope it grazes there (set 46: a steep ramp beside the
-    // marker); where he still does not fit, clear() decides.
-    const Vec3 above{0.0f, 1.0f, 0.0f};
-    const Vec3 raised = *floor + world.depenetrate(
-                                     body, *floor + above,
-                                     player::PlayerController::skin);
-    if (world.overlaps(body, raised + above)) {
-        return feet;
-    }
-    return raised;
-}
-
-Vec3 PlayerStart::ground(CollisionWorld& world, const SphereBody& body,
+Vec3 PlayerStart::ground(CollisionWorld& world, const WldTerrain* wld,
                          const Vec3& feet) {
-    // DOS finds the floor under the marker (FUN_00138d00, terrain included)
-    // and stands the feet on it. The body is swept down from the feet, free
-    // after clear(), as the walk's floor snap does.
-    Hit floor;
-    if (!world.ground_probe(body, feet, ground_reach, floor)) {
-        return feet;
+    // One probe (v1.01 0x12c10c): from 0x50 over the feet to 0x64 under
+    // them, the highest face that looks up, the terrain's too (FUN_00138d00
+    // reads it outdoors, 0x138d4a).
+    const Vec3 top = feet + Vec3{0.0f, floor_rise, 0.0f};
+    const float reach = floor_rise + floor_drop;
+    std::optional<Vec3> floor = floor_under(world, top, reach);
+    if (wld != nullptr) {
+        const float terrain =
+            static_cast<float>(wld->height_at(feet.x, -feet.z));
+        if (terrain <= top.y && terrain >= top.y - reach &&
+            (!floor || terrain > floor->y)) {
+            floor = Vec3{feet.x, terrain, feet.z};
+        }
     }
-
-    const float drop = std::max(floor.time - player::PlayerController::skin,
-                                0.0f);
-    return feet - Vec3{0.0f, drop, 0.0f};
+    return floor.value_or(feet);
 }
 
 }  // namespace skynet

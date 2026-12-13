@@ -265,6 +265,10 @@ public:
                              const retroeng::Vec3& at) = 0;
     virtual void shoot(Enemy& robot, int ammo_type, const retroeng::Vec3& muzzle,
                        const retroeng::Vec3& dir, float speed) = 0;
+    /// The bomber lets ammo `ammo_type` go at `at` (0x122f64 from 0x13cfe8):
+    /// Enemy::bomb_speed down, falling Enemy::bomb_fall. By default a shot
+    /// straight down.
+    virtual void bomb(Enemy& robot, int ammo_type, const retroeng::Vec3& at);
     virtual void raise_death_act(int act, int marker, Enemy& robot) = 0;
     /// EnemyKill ran (the wreck parts, the blasts); true for a trap's bang.
     virtual void destroyed(Enemy& robot, bool trap) = 0;
@@ -350,6 +354,9 @@ public:
     /// The death blast (EnemyKill 0x129a28, 75 for every robot) strikes this
     /// long after.
     static constexpr float death_blast_delay = 0.375f;
+    /// A bomb's start down and fall (0x2c914, 0x2c920: 16.16 units/s, /s^2).
+    static constexpr float bomb_speed = 50.0f;
+    static constexpr float bomb_fall = 392.0f;
     static constexpr int death_blast = 75;
     static constexpr int death_blast_pad = 40;
     static constexpr int death_blast_min = 37;
@@ -623,7 +630,14 @@ private:
     enum class WalkerGait { Stand, Follow };
     WalkerGait walker_goal(bool see, const retroeng::Vec3& player,
                            retroeng::Vec3& target);
+    /// Whether the brain steps its animation this tick.
+    AnimStep anim_step(bool see,
+                       const std::optional<retroeng::Vec3>& player) const;
     void trail_blocked();
+    /// How a CLASSIC walker's step went (0x13b35e's move codes 4 and 5).
+    enum class WalkerStep { Free, Slid };
+    void trail_moved(WalkerStep how);
+    bool walker_slide(const retroeng::Vec3& step);
     /// A segment cast: the first surface from `from` to `to`.
     bool cast(const retroeng::Vec3& from, const retroeng::Vec3& to,
               retroeng::physics::Hit& hit);
@@ -857,6 +871,10 @@ private:
                       const retroeng::Vec3& player);
     void try_fire(EnemyPart& part, const formats::AisFire& fire, float dt,
                   const retroeng::Vec3& player);
+    /// 0x13c17a: rand & 0x3ff under `rate` x the difficulty's fire factor.
+    bool fire_roll(int rate);
+    /// The bomber's motion kind 4 (0x13cfe8), once a DOS frame.
+    void drop_bomb(const retroeng::Vec3& feet);
     /// Raised once as the machine is destroyed, when its state byte has bit 2
     /// and it has an act.
     void fire_death_act();
@@ -872,7 +890,13 @@ private:
     void bob(float dt);
     /// A look counter runs out on this DOS frame: it counts frames, not
     /// ticks, so a look holds four of them (114 ms).
+    /// CLASSIC Bearing: 3D to `eye`, on `flat_bearing`'s side.
+    int bearing_3d(const retroeng::Vec3& eye, int flat_bearing) const;
+    /// The script's clock: CLASSIC runs on DOS frames, IMPROVED at 12 Hz.
+    ScriptClock clock() const;
     bool look_due(int count) const;
+    /// CLASSIC walker or hover within dw6 of his eye: no sight test.
+    bool keeps_sight(const retroeng::Vec3& feet) const;
     bool in_range(const EnemyPart& segment, const retroeng::Vec3& feet) const;
     /// The soldier's eye (DOS 0xd49b4): what a gun ranges, looks at and turns
     /// to.
@@ -891,6 +915,12 @@ private:
     bool looks(EnemyPart& segment, const retroeng::Vec3& feet);
     /// CLASSIC hover (state 6, 0x137545): along the soldier's trail.
     void move_hover(float dt, bool see, const retroeng::Vec3& player);
+    /// CLASSIC HK (state 9, 0x13cb00): turns, flies on and climbs by DOS's
+    /// rates.
+    void move_hk(float dt, const retroeng::Vec3& player);
+    /// How deep the HK's reach `reach` runs into the level along its way
+    /// (0x13ad2e's overlap); none: nothing in reach.
+    std::optional<float> hk_overlap(float reach);
     /// One hover step; false when it holds no point and stands (no stamp
     /// refresh).
     bool step_hover(float dt, bool see);
@@ -900,6 +930,8 @@ private:
     /// A CLASSIC hover's collision body (dw8's shape).
     const retroeng::physics::SphereBody& hover_balls();
     /// A flying mine's arming near him, once.
+    /// CLASSIC mine (motion kind 3): arms, then true within dw29 of his eye.
+    bool mine_blows(const retroeng::Vec3& feet);
     void arm(const retroeng::Vec3& feet);
     /// The vertical step a hover wants: over the floor, under a ceiling.
     /// A hover (globe, drone, scout) wants up to flyer_min_alt over what lies
@@ -954,6 +986,11 @@ private:
     /// A hover's point on the soldier's trail (0 none) and its stamp there.
     int node_ = 0;
     int node_stamp_ = 0;
+    /// A CLASSIC HK's forward speed, turn rate (radians/s) and climb (u/s);
+    /// a load starts them over.
+    float hk_speed_ = 0.0f;
+    float hk_turn_ = 0.0f;
+    float hk_climb_ = 0.0f;
     bool is_stationary_ = false;
     bool is_flying_ = false;
     bool is_passive_ = false;
@@ -1042,6 +1079,9 @@ private:
     std::optional<retroeng::Vec3> last_seen_;
     float memory_t_ = 0.0f;
     bool searching_ = false;
+    /// Investigating where he shot from (witnessed): a neighbour's alarm,
+    /// which only names its own place, does not redirect it.
+    bool witness_spot_ = false;
     retroeng::Vec3 search_spot_{};
     float search_t_ = 0.0f;
     bool following_ = false;

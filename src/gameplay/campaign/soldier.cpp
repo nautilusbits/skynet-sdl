@@ -12,7 +12,40 @@ retroeng::Vec3 Soldier::centre() const {
                           0.0f};
 }
 
+float Soldier::crouch() const {
+    if (player_->mover != nullptr) {
+        return 0.0f;
+    }
+
+    return std::max(0.0f, player::PlayerController::eye_height - player_->eye);
+}
+
+retroeng::Vec3 Soldier::blast_origin() const {
+    return player_->eye_position();
+}
+
+void Soldier::take_damage(const Damage& damage) {
+    if (damage.kind == DamageKind::Blast && player_->mover == nullptr &&
+        !player_->noclip && alive()) {
+        const retroeng::Vec3 away = player_->eye_position() - damage.point;
+        if (away.length_squared() > 1e-6f) {
+            player_->push(retroeng::normalize(away) * damage.points *
+                          shove_per_point);
+        }
+    }
+
+    hurt(damage.points);
+}
+
 void Soldier::hurt(float points, bool silent) {
+    take(points, silent ? Voice::Silent : Voice::Grunt, Flash::Shown);
+}
+
+void Soldier::drown(float points) {
+    take(points, Voice::Silent, Flash::Cleared);
+}
+
+void Soldier::take(float points, Voice voice, Flash flash) {
     if (points <= 0.0f || god || !alive()) {
         return;
     }
@@ -29,11 +62,11 @@ void Soldier::hurt(float points, bool silent) {
         wounded(before - health);
     }
 
-    if (alive() && survived) {
+    if (alive() && survived && flash == Flash::Shown) {
         survived();
     }
 
-    if (!silent && alive() && pained) {
+    if (voice == Voice::Grunt && alive() && pained) {
         pained();
     }
 }

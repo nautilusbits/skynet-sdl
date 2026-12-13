@@ -554,6 +554,9 @@ std::pair<AssetOrigin, std::optional<std::string>> GameAssets::origin_of(
 
 std::optional<std::vector<std::string>> GameAssets::map_keys(
     const formats::MapFile& map) {
+    // The model archives stay open across the props' loads (unheld, each
+    // load opens its archive again).
+    const formats::GameData::Hold hold(data_);
     std::unordered_set<std::string> keys;
     for (const formats::MapEntity& entity : map.entities()) {
         if (entity.variant() == formats::MapEntityVariant::Sprite &&

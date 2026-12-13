@@ -933,8 +933,10 @@ float Enemy::lift(float dt, float speed, bool see,
         // An armed hover attacks at his height, as at DOS's trail point lifted
         // by its shape (0x1375e6): high over him its aim gate shuts (#82). It
         // dodges up from there every other strafe. Without a token too: it
-        // fires on its wait draws there; high up it never did (#91).
-        const float dodge = strafe_ > 0 ? 0.0f : hover_dodge;
+        // fires on its wait draws there; high up it never did (#91). Over him
+        // it stays to claw him: the dodge took it out of reach (#95).
+        const bool over = flat(player - position_).length() <= radius_;
+        const float dodge = strafe_ > 0 || over ? 0.0f : hover_dodge;
         const float want =
             player.y + static_cast<float>(type_->shape_height.value_or(0)) + dodge;
         return std::clamp(want - position_.y, -flyer_sink_speed * dt,

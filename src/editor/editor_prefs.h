@@ -15,6 +15,7 @@
 
 #include "retroeng/core/math.h"
 #include "retroeng/editor/asset_browser.h"
+#include "retroeng/editor/assets_panel.h"
 #include "retroeng/editor/window_layout.h"
 #include "retroeng/render/shading.h"
 #include "retroeng/render/shadow_cascades.h"
@@ -179,6 +180,8 @@ public:
     std::optional<retroeng::editor::AssetOrigin> asset_origin;
     bool asset_map_only = false;
     std::string asset_search;
+    /// The thumbnail edge in pixels (the panel's slider and Ctrl+wheel).
+    float asset_thumb = retroeng::editor::AssetsPanel::default_thumb;
     /// The folder mod a plain Save writes to; nullopt: the last enabled folder mod.
     std::optional<std::string> save_mod;
 

@@ -62,7 +62,10 @@ void PlayerController::spawn(const Vec3& feet, float yaw) {
     pitch = 0.0f;
     eye = eye_height;
     on_floor_ = false;
+    shove_ = Vec3::zero();
     turn_ramp_ = 0.0f;
+    look_ramp_ = 0.0f;
+    bob_phase_ = bob_ = previous_bob_ = 0.0f;
     stuck_time_ = good_time_ = 0.0f;
     last_good_.reset();
     snapshot();
@@ -82,6 +85,7 @@ void PlayerController::step(const retroeng::TickInput& tick, float seconds,
                             const PlayerActions& a) {
     snapshot();
     landed_speed_ = 0.0f;
+    bob_ = 0.0f;
     if (mover != nullptr && !noclip) {
         mover->step(*this, tick, seconds, a);
         return;
@@ -114,14 +118,27 @@ void PlayerController::step(const retroeng::TickInput& tick, float seconds,
 
     const float tilt = (held(tick, a.look_up) ? 1.0f : 0.0f) -
                        (held(tick, a.look_down) ? 1.0f : 0.0f);
-    pitch = std::clamp(pitch + tilt * key_look_rate * seconds, -pitch_max,
-                       pitch_max);
+    if (tilt != 0.0f) {
+        // DOS turns by the rate, then raises it.
+        const float rate = std::max(look_ramp_, key_look_start);
+        pitch = std::clamp(pitch + tilt * rate * seconds, -pitch_max,
+                           pitch_max);
+        look_ramp_ = std::min(rate + key_look_accel * seconds, key_look_max);
+    } else {
+        look_ramp_ = 0.0f;
+    }
     fwd = std::clamp(fwd - tick.move_y, -1.0f, 1.0f);
     str = std::clamp(str + tick.move_x, -1.0f, 1.0f);
 
     const bool crouch = !noclip && held(tick, a.crouch);
     eye = move_toward(eye, crouch ? crouch_eye : eye_height,
                       crouch_rate * seconds);
+
+    // 0x12ae00: crouching or rising, every speed is zeroed.
+    if (!noclip && eye != eye_height) {
+        velocity = Vec3::zero();
+        fwd = str = 0.0f;
+    }
     const bool run = held(tick, a.run);
     if (noclip) {
         fly(seconds, fwd, str,
@@ -130,6 +147,14 @@ void PlayerController::step(const retroeng::TickInput& tick, float seconds,
             run);
     } else {
         walk(seconds, fwd, str, run, held(tick, a.jump));
+    }
+}
+
+void PlayerController::push(const Vec3& speed) {
+    shove_ += Vec3{speed.x, 0.0f, speed.z};
+    velocity.y += speed.y;
+    if (speed.y > 0.0f) {
+        on_floor_ = false;
     }
 }
 
@@ -144,6 +169,7 @@ PlayerView PlayerController::view(float alpha, retroeng::Vec2 look) const {
     PlayerView v;
     v.eye = retroeng::lerp(previous_ + Vec3{0.0f, previous_eye_, 0.0f},
                            eye_position(), alpha);
+    v.eye.y += previous_bob_ + (bob_ - previous_bob_) * alpha;
     // A vehicle (not noclip) turns the view itself: no late latch.
     const float scale = mouse_radians * look_scale();
     const retroeng::Vec2 latched = mover != nullptr && !noclip
@@ -167,6 +193,7 @@ Vec3 PlayerController::direction(float yaw, float pitch) {
 void PlayerController::snapshot() {
     previous_ = position;
     previous_eye_ = eye;
+    previous_bob_ = bob_;
     previous_yaw_ = yaw;
     previous_pitch_ = pitch;
     mouse_yaw_ = 0.0f;
@@ -205,12 +232,19 @@ void PlayerController::walk(float dt, float fwd, float str, bool run,
         vy -= gravity_now() * dt;
     }
 
-    velocity = Vec3{h.x, vy, h.z};
+    step_bob(dt, retroeng::dot(h, ahead), vy);
+
+    // A blast's shove rides on the legs' speed for the move only.
+    velocity = Vec3{h.x + shove_.x, vy, h.z + shove_.z};
     position += world_->depenetrate(body_, position, skin);
     const Vec3 before = position;
     const bool on_floor_before = on_floor_;
     const float fall_speed = -vy;
     move_and_slide(dt, on_floor_before);
+    velocity -= shove_;
+    if (on_floor_) {
+        shove_ = Vec3::zero();
+    }
     if (!on_floor_before && on_floor_) {
         landed_speed_ = std::max(0.0f, fall_speed);
         if (fall_speed > fall_safe_speed) {
@@ -230,6 +264,19 @@ void PlayerController::walk(float dt, float fwd, float str, bool run,
 
     track_stuck(dt, want.length() > 1.0f,
                 retroeng::distance(position, before));
+}
+
+void PlayerController::step_bob(float dt, float forward_speed,
+                                float vertical_speed) {
+    if (head_bob == HeadBob::Off || forward_speed == 0.0f ||
+        std::fabs(vertical_speed) > bob_still) {
+        return;
+    }
+
+    bob_phase_ += forward_speed * bob_per_unit * dt;
+    bob_phase_ -= std::floor(bob_phase_ / bob_stride) * bob_stride;
+    // DOS's Y points down: its +6 is 6 under the eye.
+    bob_ = -bob_height * std::sin(bob_phase_ * 2.0f * 3.14159274f / bob_stride);
 }
 
 // Detailed props can wedge the body off the floor (a crease between two steep
@@ -380,7 +427,10 @@ void PlayerController::move_and_slide(float dt, bool on_floor_before) {
 
     Hit ground;
     if (!on_floor_ && on_floor_before && velocity.y <= 0.0f &&
-        world_->ground_probe(body_, position, floor_snap, ground) &&
+        world_->ground_probe(body_, position,
+                             foot == FootRules::Dos ? dos_floor_snap
+                                                    : floor_snap,
+                             ground) &&
         ground.normal.y >= floor_min_y) {
         position -= Vec3{0.0f, std::max(ground.time - skin, 0.0f), 0.0f};
         on_floor_ = true;
@@ -393,17 +443,24 @@ void PlayerController::move_and_slide(float dt, bool on_floor_before) {
     }
 }
 
-// Stair step (fly_camera.gd _step_up): the same motion from up to 80 higher
-// (then the lower rises, for a sill under a low lintel), settled back onto a
-// walkable floor above the feet. Nothing happens when every raised probe is
-// blocked or finds no floor.
+// Stair step: the same motion from up to the step higher (then the lower
+// rises, for a sill under a low lintel), settled back onto a walkable floor
+// above the feet. Nothing happens when every raised probe is blocked or finds
+// no floor.
 void PlayerController::step_up(const Vec3& horizontal, float advance) {
     const Vec3 fwd = horizontal.normalized() * std::max(advance, step_probe);
     const Vec3 start = position;
-    for (const float rise : step_rises) {
-        if (step_up_from(start, fwd, rise)) {
-            return;
+    const auto rise_from = [&](const auto& rises) {
+        for (const float rise : rises) {
+            if (step_up_from(start, fwd, rise)) {
+                return;
+            }
         }
+    };
+    if (foot == FootRules::Dos) {
+        rise_from(dos_step_rises);
+    } else {
+        rise_from(step_rises);
     }
 }
 

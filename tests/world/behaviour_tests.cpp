@@ -335,7 +335,8 @@ void act_rules_mover_params_test() {
         {0x5f, MoverFamily::Slide5F, 2, 128.0f, 1.0f, 158.39f},
         {0xa9, MoverFamily::Swing, 1, 512.0f, 1.0f, 512.0f},
         {0x37, MoverFamily::Rot, 1, 1024.0f, 1.0f, 0.0f},
-        {0x3b, MoverFamily::Rot, 1, 2048.0f, 1.0f, 153.0f},
+        // 0x200 a second, a quarter turn (v1.01 0x138544).
+        {0x3b, MoverFamily::Rot, 1, 2048.0f, 1.0f, 512.0f},
         {0x31, MoverFamily::Jump, 0, 512.0f, -1.0f, 0.0f},
         // +p6 whatever the parity (0x13832f).
         {0x34, MoverFamily::Jump, 2, 512.0f, 1.0f, 0.0f},
@@ -868,7 +869,7 @@ public:
 
 void level_behaviour_gate_chain_test() {
     const auto map = level_map({
-        level_mesh(0x3000, ActRules::prox_gate, 0x02, 0x4000),
+        level_mesh(0x3000, ActRules::prox_gate, 0x01, 0x4000),
         level_mesh(0x4000, 0, 0, 0x5000),
         level_mesh(0x5000, 0, 0),
     });
@@ -890,10 +891,108 @@ void level_behaviour_gate_chain_test() {
     CHECK_EQ(NodeKind::Trigger, behaviour.kind_of(0x3000));
 
     CHECK(behaviour.prox_use(0x3000, Vec3{}, true));
-    CHECK_EQ(3, behaviour.state(0x3000));
+    CHECK_EQ(1, behaviour.state(0x3000));
     CHECK_EQ(1, behaviour.state(0x4000));
     CHECK_EQ(1, behaviour.state(0x5000));
     CHECK_EQ(NodeKind::Raw, behaviour.kind_of(0x4000));
+}
+
+/// `e` moved `x` units east of the origin.
+MapEntity east(MapEntity e, int x) {
+    e.x = x;
+    return e;
+}
+
+/// An 0xEF gate `x` units east of the origin linked to `offset` + 0x100, a
+/// plain record that shows each walk of its chain.
+std::vector<MapEntity> gate(int offset, int state, int x) {
+    return {east(level_mesh(offset, ActRules::prox_gate, state, offset + 0x100),
+                 x),
+            level_mesh(offset + 0x100, 0, 0)};
+}
+
+/// A named wall button (0xEF, state bit 8), enabled, as gate() makes it.
+std::vector<MapEntity> wall_button(int offset, int x) {
+    std::vector<MapEntity> records = gate(offset, 0x09, x);
+    records[0].name_index = 0;
+    return records;
+}
+
+/// The records of `parts`, one map.
+std::optional<MapFile> gate_map(
+    const std::vector<std::vector<MapEntity>>& parts) {
+    std::vector<MapEntity> all;
+    for (const auto& part : parts) {
+        all.insert(all.end(), part.begin(), part.end());
+    }
+    return level_map(all, std::vector<std::string>{"SWITCH"});
+}
+
+/// True when the chain of the gate at `offset` was walked.
+bool walked(const LevelBehaviour& behaviour, int offset) {
+    return behaviour.enabled(offset + 0x100);
+}
+
+/// One tick with the use key down, the eye at the origin.
+void press_use(LevelBehaviour& behaviour) {
+    PlayerProbe probe;
+    probe.use_pressed = true;
+    behaviour.tick(1.0f / 60.0f, probe);
+}
+
+/// The use key fires every 0xEF gate within 60 of him, the wall buttons
+/// too, and none farther, crosshair or not (v1.01 0x13868d).
+void use_fires_gates_in_reach_test() {
+    const auto map = gate_map({wall_button(0x3000, 40),
+                               wall_button(0x4000, -50),
+                               wall_button(0x5000, 300)});
+    REQUIRE(map.has_value());
+    LevelListener listener;
+    MissionProgress mission(0);
+    const TransfrmPrs transfrm;
+    LevelBehaviour behaviour(*map, transfrm, mission, &listener);
+
+    press_use(behaviour);
+    CHECK(walked(behaviour, 0x3000));
+    CHECK(walked(behaviour, 0x4000));
+    CHECK(!walked(behaviour, 0x5000));
+}
+
+/// An 0xEF gate answers the use key within 60 of his eye, no more
+/// (v1.01 0x1386c0).
+void gate_radius_test() {
+    const auto map = gate_map({gate(0x3000, 0x01, 55), gate(0x4000, 0x01, -70)});
+    REQUIRE(map.has_value());
+    LevelListener listener;
+    MissionProgress mission(0);
+    const TransfrmPrs transfrm;
+    LevelBehaviour behaviour(*map, transfrm, mission, &listener);
+
+    press_use(behaviour);
+    CHECK(walked(behaviour, 0x3000));
+    CHECK(!walked(behaviour, 0x4000));
+}
+
+/// Use reaches only the 0xEF gates whose state & 6 is 0 or 6: a prop or a
+/// gate that opens by a hit (state bit 2, ObjHit v1.01 0x139819) ignores
+/// it (0x138696).
+void use_skips_shot_props_test() {
+    std::vector<MapEntity> prop = gate(0x3000, 0x02, 30);
+    prop[0].act_type = 0;
+    const auto map =
+        gate_map({prop, gate(0x4000, 0x03, 30), gate(0x5000, 0x05, 30)});
+    REQUIRE(map.has_value());
+    LevelListener listener;
+    MissionProgress mission(0);
+    const TransfrmPrs transfrm;
+    LevelBehaviour behaviour(*map, transfrm, mission, &listener);
+
+    press_use(behaviour);
+    CHECK(!walked(behaviour, 0x3000));
+    CHECK(!behaviour.prox_use(0x4000, Vec3{30.0f, 0.0f, 0.0f}));
+    CHECK(!walked(behaviour, 0x4000));
+    press_use(behaviour);
+    CHECK(!walked(behaviour, 0x5000));
 }
 
 void level_behaviour_pad_test() {
@@ -941,7 +1040,10 @@ void level_behaviour_pad_test() {
 }
 
 void level_behaviour_exit_test() {
-    const auto map = level_map({level_exit(0x3000, 214, 7)});
+    // A doorway with a gate linked to it.
+    const auto map = level_map(
+        {level_exit(0x3000, 214, 7),
+         level_mesh(0x4000, ActRules::prox_gate, 0x01, 0x3000)});
     CHECK(map.has_value());
     if (!map) {
         return;
@@ -952,12 +1054,19 @@ void level_behaviour_exit_test() {
     const TransfrmPrs transfrm;
     LevelBehaviour behaviour(*map, transfrm, mission, &listener);
 
+    // The feet on it and the key: nothing (0x138081 runs on the enable bit
+    // its chain sets, dispatch 0x139e98).
     PlayerProbe probe;
+    probe.eye = Vec3{100.0f, 0.0f, 0.0f};
     behaviour.tick(1.0f / 60.0f, probe);
-    CHECK_EQ(1, behaviour.state(0x3000));  // touching arms it
+    CHECK_EQ(0, behaviour.state(0x3000));
+    probe.use_pressed = true;
+    behaviour.tick(1.0f / 60.0f, probe);
     CHECK(!behaviour.exit_taken());
 
-    probe.use_pressed = true;
+    // The gate's chain takes it.
+    CHECK(behaviour.prox_use(0x4000, Vec3{}));
+    probe.use_pressed = false;
     behaviour.tick(1.0f / 60.0f, probe);
     CHECK(behaviour.exit_taken());
     CHECK_EQ(0, behaviour.state(0x3000));
@@ -1203,6 +1312,116 @@ void level_behaviour_wreck_test() {
     CHECK(other.try_get_pose(0x3000, pose));
     CHECK(pose.visible);
     CHECK(pose.solid);
+
+    // ObjHit (0x139819) runs ObjFlipLink over the wreck's chain on every hit:
+    // a cue linked from a stage-per-hit wreck sounds each time.
+    MapEntity linked = level_mesh(0x3000, ActRules::destruct_stage, 0x06,
+                                  0x4000);
+    linked.name_index = 0;
+    const auto third = level_map({linked, level_mesh(0x4000, 0xDB, 0)},
+                                 std::vector<std::string>{"WRECK"});
+    CHECK(third.has_value());
+    if (!third) {
+        return;
+    }
+    LevelListener third_listener;
+    MissionProgress third_mission(0);
+    LevelBehaviour chained(*third, transfrm, third_mission, &third_listener);
+    CHECK(chained.hit(0x3000, 1.0f));
+    CHECK_EQ(1, chained.stage_of(0x3000));
+    CHECK_EQ(1, third_listener.sounds);
+
+    // State 4 (0x139819): only the hit that runs the hit points out steps it.
+    MapEntity tough = level_mesh(0x3000, ActRules::destruct_stage, 0x04, 0, 10);
+    tough.name_index = 0;
+    const auto fourth =
+        level_map({tough}, std::vector<std::string>{"WRECK"});
+    REQUIRE(fourth.has_value());
+    LevelListener fourth_listener;
+    MissionProgress fourth_mission(0);
+    LevelBehaviour hard(*fourth, transfrm, fourth_mission, &fourth_listener);
+    hard.hit(0x3000, 1.0f);
+    CHECK_EQ(0, hard.stage_of(0x3000));
+    hard.hit(0x3000, 9.0f);
+    CHECK_EQ(1, hard.stage_of(0x3000));
+}
+
+/// a proximity chain (0x138223) flips on every tick its bit is set
+/// and he is in reach; no enter edge. Enabled with him inside, it fires.
+void level_behaviour_chain_inside_test() {
+    const auto map = level_map({
+        level_mesh(0x3000, ActRules::prox_chain_a, 1, 0x4000),
+        level_mesh(0x4000, 0, 0),
+    });
+    REQUIRE(map.has_value());
+
+    LevelListener listener;
+    MissionProgress mission(0);
+    const TransfrmPrs transfrm;
+    LevelBehaviour behaviour(*map, transfrm, mission, &listener);
+    behaviour.start(Vec3{}, Vec3{});
+
+    PlayerProbe probe;
+    probe.eye = Vec3{};
+    behaviour.tick(1.0f / 60.0f, probe);
+    CHECK_EQ(0, behaviour.state(0x3000));
+    CHECK_EQ(1, behaviour.state(0x4000));
+}
+
+/// a fade (0x137f47 / 0x137f72) steps I by (I * (id - 12) * 64 +
+/// 0x80) >> 8; down it can go below zero.
+void level_behaviour_light_fade_test() {
+    const auto map = level_map({
+        level_light(0x3000, 0x11, 1, 100, 100),
+        level_light(0x4000, 0x0D, 1, 100, 10),
+    });
+    REQUIRE(map.has_value());
+
+    LevelListener listener;
+    MissionProgress mission(0);
+    const TransfrmPrs transfrm;
+    LevelBehaviour behaviour(*map, transfrm, mission, &listener);
+    PlayerProbe probe;
+    behaviour.tick(0.1f, probe);
+    CHECK_EQ(-25, behaviour.light_intensity(0x3000));
+    CHECK_EQ(13, behaviour.light_intensity(0x4000));
+}
+
+/// a strobe (0x137f3b) toggles once a DOS frame.
+void level_behaviour_strobe_rate_test() {
+    const auto map = level_map(
+        {level_light(0x3000, ActRules::light_strobe, 1, 100, 50)});
+    REQUIRE(map.has_value());
+
+    LevelListener listener;
+    MissionProgress mission(0);
+    const TransfrmPrs transfrm;
+    LevelBehaviour behaviour(*map, transfrm, mission, &listener);
+    PlayerProbe probe;
+    for (int i = 0; i < 70; ++i) {
+        behaviour.tick(1.0f / 70.0f, probe);
+    }
+    CHECK_EQ(35u, listener.light_calls.size());
+}
+
+/// 0x5F (0x1385a0) falls from rest: speed sqrt(2 g d) on the
+/// distance d fallen so far.
+void level_behaviour_drop_fall_test() {
+    const auto map = level_map({level_mesh(0x4000, 0x5f, 1)});
+    REQUIRE(map.has_value());
+
+    LevelListener listener;
+    MissionProgress mission(0);
+    const TransfrmPrs transfrm;
+    LevelBehaviour behaviour(*map, transfrm, mission, &listener);
+    PlayerProbe probe;
+    for (int i = 0; i < 12; ++i) {
+        behaviour.tick(1.0f / 60.0f, probe);
+    }
+    // 0.2 s: g t^2 / 2 = 7.8 down, not the mean speed's 31.7.
+    const float fallen = behaviour.mover_progress(0x4000).progress;
+    CHECK(fallen > 4.0f);
+    CHECK(fallen < 12.0f);
 }
 
 /// Records a shot sets off (ShotTriggerTests): ObjHit (v1.01 0x139819) walks
@@ -1317,7 +1536,7 @@ void level_behaviour_robot_act_test() {
 void level_behaviour_snapshot_restore_test() {
     const auto map = level_map({
         level_mesh(0x3000, 0x3F, 1),
-        level_mesh(0x4000, ActRules::prox_gate, 0x02, 0x5000),
+        level_mesh(0x4000, ActRules::prox_gate, 0x01, 0x5000),
         level_mesh(0x5000, 0, 0),
     });
     CHECK(map.has_value());
@@ -1335,7 +1554,7 @@ void level_behaviour_snapshot_restore_test() {
     CHECK(behaviour.prox_use(0x4000, Vec3{}, true));
     behaviour.tick(0.5f, probe);
     CHECK_EQ(0, behaviour.state(0x3000));
-    CHECK_EQ(3, behaviour.state(0x4000));
+    CHECK_EQ(1, behaviour.state(0x4000));
     CHECK_EQ(1, behaviour.state(0x5000));
 
     const BehaviourSnapshot snapshot = behaviour.snapshot();
@@ -1348,7 +1567,7 @@ void level_behaviour_snapshot_restore_test() {
     LevelBehaviour other(*map, transfrm, other_mission, &other_listener);
     other.restore(snapshot);
 
-    CHECK_EQ(3, other.state(0x4000));
+    CHECK_EQ(1, other.state(0x4000));
     CHECK_EQ(1, other.state(0x5000));
     CHECK(near(64.0f, other.mover_progress(0x3000).progress));
     CHECK(near(-1.0f, other.mover_progress(0x3000).dir));
@@ -1427,6 +1646,18 @@ TEST_CASE("behaviour: level behaviour gate chain test") {
     level_behaviour_gate_chain_test();
 }
 
+TEST_CASE("behaviour: use fires gates in reach test") {
+    use_fires_gates_in_reach_test();
+}
+
+TEST_CASE("behaviour: gate radius test") {
+    gate_radius_test();
+}
+
+TEST_CASE("behaviour: use skips shot props test") {
+    use_skips_shot_props_test();
+}
+
 TEST_CASE("behaviour: level behaviour pad test") {
     level_behaviour_pad_test();
 }
@@ -1453,6 +1684,22 @@ TEST_CASE("behaviour: level behaviour hit test") {
 
 TEST_CASE("behaviour: level behaviour wreck test") {
     level_behaviour_wreck_test();
+}
+
+TEST_CASE("behaviour: dos chain inside") {
+    level_behaviour_chain_inside_test();
+}
+
+TEST_CASE("behaviour: dos light fade") {
+    level_behaviour_light_fade_test();
+}
+
+TEST_CASE("behaviour: dos strobe rate") {
+    level_behaviour_strobe_rate_test();
+}
+
+TEST_CASE("behaviour: dos drop fall") {
+    level_behaviour_drop_fall_test();
 }
 
 TEST_CASE("behaviour: level behaviour shot test") {

@@ -3,10 +3,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 
 #include "app/present_pacer.h"
 #include "app/present_rate.h"
+#include "app/start_splash.h"
+#include "retroeng/platform/window.h"
 #include "support/test_support.h"
 
 namespace skynet_tests {
@@ -94,6 +97,55 @@ TEST_CASE("present_rate: the simulation waits for main's presents") {
     simulation.join();
     // One submit ahead of the takes at most, and one after the last.
     CHECK(submitted <= taken.load() + 2);
+}
+
+TEST_CASE("present_rate: only main steps the splash") {
+    // Closing the splash pumps SDL's events, which SDL allows on main only:
+    // the split loop's simulation stepping it froze 2.0.3's intro behind
+    // SDL's assertion box.
+#ifdef NDEBUG
+    return;
+#endif
+
+    skynet::app::StartSplash splash;
+    retroeng::platform::Window window;
+    bool refused = false;
+    std::thread simulation([&] {
+        try {
+            splash.presented(window);
+        } catch (const std::exception&) {
+            refused = true;
+        }
+    });
+    simulation.join();
+    CHECK(refused);
+    CHECK_NOTHROW(splash.presented(window));
+}
+
+TEST_CASE("present_rate: a load's lines reach the splash on main") {
+    // A level loading on the simulation may report its stages: the lines
+    // wait for main's next step instead of drawing (and pumping) there.
+    skynet::app::StartSplash splash;
+    retroeng::platform::Window window;
+    bool failed = false;
+    std::thread simulation([&] {
+        try {
+            splash.status("Loading the mission...");
+            splash.count("Preparing game data 1/2");
+        } catch (const std::exception&) {
+            failed = true;
+        }
+    });
+    simulation.join();
+    CHECK_FALSE(failed);
+    CHECK(splash.shown().empty());
+
+    splash.presented(window);
+    CHECK(splash.shown() == "Preparing game data 1/2");
+
+    // On main a line shows at once (the loads before the loop).
+    splash.line("Checking the game data...");
+    CHECK(splash.shown() == "Checking the game data...");
 }
 
 }  // TEST_SUITE

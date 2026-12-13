@@ -377,25 +377,29 @@ void inventory_select_test() {
     CHECK(inventory.owns(2));
     CHECK(inventory.select(2));
     CHECK_EQ(2, inventory.primary());
-    CHECK(near(Inventory::select_delay, inventory.fire_cooldown()));
+    // Each gun keeps its own cooldown: a switch adds none (0x1259c6).
+    CHECK(near(0.0f, inventory.fire_cooldown()));
     CHECK(!inventory.select(2));
 
-    // The cooldown counts down and rounds leave no crumbs.
-    inventory.tick(Inventory::select_delay);
-    CHECK(near(0.0f, inventory.fire_cooldown()));
-
-    // Cycling walks the owned ring: 2 -> 0 -> 1 -> 2.
+    // Cycling walks the owned ring: 2 -> 0 -> 1 -> 2, a switch at most
+    // every switch_lock.
+    CHECK(!inventory.cycle(1));
+    inventory.tick(Inventory::switch_lock);
     CHECK(inventory.cycle(1));
     CHECK_EQ(0, inventory.primary());
+    inventory.tick(Inventory::switch_lock);
     CHECK(inventory.cycle(1));
     CHECK_EQ(1, inventory.primary());
+    inventory.tick(Inventory::switch_lock);
     CHECK(inventory.cycle(-1));
     CHECK_EQ(0, inventory.primary());
 
     // The motion detector joins the ring as record 13 while owned.
     inventory.grant(WeaponTable::motion_detector);
+    inventory.tick(Inventory::switch_lock);
     CHECK(inventory.cycle(-1));
     CHECK_EQ(WeaponTable::motion_detector, inventory.primary());
+    inventory.tick(Inventory::switch_lock);
     CHECK(inventory.cycle(1));
     CHECK_EQ(0, inventory.primary());
 }
@@ -411,11 +415,11 @@ void inventory_fire_test() {
     inventory.tick(9.0f / 35.0f);
     CHECK(near(0.0f, inventory.fire_cooldown()));
 
-    // An empty pool clicks dry and waits dry_delay.
+    // An empty pool clicks dry at the gun's own rate (0x1261b1).
     inventory.add_ammo(0, -100);
     CHECK_EQ(0, inventory.pool(0));
     CHECK(inventory.try_fire(1) == FireResult::Dry);
-    CHECK(near(Inventory::dry_delay, inventory.fire_cooldown()));
+    CHECK(near(9.0f / 35.0f, inventory.fire_cooldown()));
     inventory.tick(1.0f);
     CHECK(!inventory.owns(3));
     CHECK(inventory.try_fire(3) == FireResult::NotOwned);
@@ -803,14 +807,21 @@ void view_model_godot_view_x_test() {
 
 // ---- the weapon system ---------------------------------------------------
 
+/// Bullets fly (0x1261b1): `ticks` ticks of 1/60 s with the triggers off.
+void fly(WeaponSystem& weapons, const Shooter& s, int ticks = 8) {
+    for (int i = 0; i < ticks; ++i) {
+        weapons.tick(WeaponInput{}, s, 1.0f / 60.0f);
+    }
+}
+
 WeaponTable weapon_system_table() {
     std::vector<WeaponRecord> weapons;
     for (int i = 0; i < 26; ++i) {
         weapons.push_back(plain_weapon(i));
     }
 
-    // The pipe: a melee hitscan of reach 120.
-    weapons[0] = WeaponRecord(0, "PIPE", 2, 0, 0, 4, 0, 0, 0, -1, -1, 0, -1,
+    // The pipe: a blow of reach 120 flying at 500 (0x123282).
+    weapons[0] = WeaponRecord(0, "PIPE", 2, 500, 0, 4, 0, 0, 0, -1, -1, 0, -1,
                               -1, 0, 0);
     // A hitscan gun that fires from the eye.
     weapons[1] = WeaponRecord(1, "UZI", 0, 4500, 0, 4, 0, 0, 0, -1, 0, 1,
@@ -931,13 +942,15 @@ void weapon_hitscan_test() {
 
     const Shooter s;
     CHECK(weapons.fire(s) == FireResult::Fired);
+    CHECK_EQ(0, enemy.hits);  // in flight
+    fly(weapons, s);
     CHECK_EQ(1, enemy.hits);
     CHECK(near(12.5f, enemy.last.points));  // 10 x the MED 1.25
     CHECK(enemy.last.kind == DamageKind::Direct);
     CHECK(enemy.last.scaled);
     CHECK(near(-480.0f, enemy.last.point.z));
     CHECK_EQ(9, weapons.inventory().pool(0));
-    CHECK(near(9.0f / 35.0f, weapons.inventory().fire_cooldown()));
+    CHECK(weapons.inventory().fire_cooldown() > 0.0f);
 
     CHECK_EQ(1, fired_record);
     CHECK(!fired_thrown);
@@ -951,11 +964,9 @@ void weapon_hitscan_test() {
     // The puff shows on a machine too (DOS FUN_0012311f: on anything but the
     // soldier), with the impact bank's effect beside it (1.1.0 #8).
     CHECK_EQ(static_cast<std::size_t>(1), weapons.puffs().size());
-    CHECK_EQ(static_cast<std::size_t>(2), weapons.effects().size());
-    if (weapons.effects().size() == 2) {
-        CHECK(weapons.effects()[1].kind ==
-              skynet::weapons::EffectKind::Impact);
-    }
+    REQUIRE(!weapons.effects().empty());
+    CHECK(weapons.effects().back().kind ==
+          skynet::weapons::EffectKind::Impact);
     CHECK(near(12.5f, reports[0].points));
     CHECK(reports[0].target == &enemy);
 
@@ -963,6 +974,7 @@ void weapon_hitscan_test() {
     CHECK(weapons.fire(s) == FireResult::Cooling);
     weapons.tick(WeaponInput{}, s, 9.0f / 35.0f);
     CHECK(weapons.fire(s) == FireResult::Fired);
+    fly(weapons, s);
     CHECK_EQ(2, enemy.hits);
     CHECK_EQ(8, weapons.inventory().pool(0));
 
@@ -984,7 +996,8 @@ void weapon_wall_test() {
 
     const Shooter s;
     CHECK(weapons.fire(s) == FireResult::Fired);
-    CHECK_EQ(static_cast<std::size_t>(1), reports.size());
+    fly(weapons, s);
+    REQUIRE_EQ(static_cast<std::size_t>(1), reports.size());
     CHECK(std::string(reports[0].what) == "wall");
     CHECK_EQ(-1, reports[0].owner);
 
@@ -997,10 +1010,9 @@ void weapon_wall_test() {
     CHECK(near(0.8f, puff.scale));  // sqrt(10/20), clamped up
 
     // The impact bank's animation keeps the shot's ammo, and its size is
-    // capped by the distance. (The first effect is the muzzle flash.)
-    CHECK_EQ(static_cast<std::size_t>(2), weapons.effects().size());
-    CHECK_EQ(WeaponSystem::flash_bank, weapons.effects()[0].bank);
-    const Effect& effect = weapons.effects()[1];
+    // capped by the distance. (The muzzle flash is gone by now.)
+    REQUIRE_EQ(static_cast<std::size_t>(1), weapons.effects().size());
+    const Effect& effect = weapons.effects()[0];
     CHECK_EQ(3, effect.bank);
     CHECK(effect.animated);
     CHECK(effect.kind == skynet::weapons::EffectKind::Impact);
@@ -1012,6 +1024,7 @@ void weapon_wall_test() {
     weapons.metal_world = true;
     weapons.tick(WeaponInput{}, s, 9.0f / 35.0f);
     CHECK(weapons.fire(s) == FireResult::Fired);
+    fly(weapons, s);
     CHECK_EQ(static_cast<std::size_t>(2), weapons.puffs().size());
     CHECK(weapons.puffs()[1].metal);
 }
@@ -1059,8 +1072,10 @@ void weapon_melee_test() {
 
     const Shooter s;
     CHECK(weapons.inventory().select(0));
-    weapons.tick(WeaponInput{}, s, Inventory::select_delay);
+    weapons.tick(WeaponInput{}, s, Inventory::switch_lock);
     CHECK(weapons.fire(s) == FireResult::Fired);
+    CHECK_EQ(0, enemy.hits);  // the blow flies at 500
+    fly(weapons, s, 15);
     CHECK_EQ(1, enemy.hits);
     CHECK(near(25.0f, enemy.last.points));  // 20 x the MED 1.25
     CHECK(enemy.last.kind == DamageKind::Melee);
@@ -1072,12 +1087,15 @@ void weapon_melee_test() {
     reports.clear();
     empty.reported = [&](const ShotReport& r) { reports.push_back(r); };
     CHECK(empty.inventory().select(0));
-    empty.tick(WeaponInput{}, s, Inventory::select_delay);
+    empty.tick(WeaponInput{}, s, Inventory::switch_lock);
     CHECK(empty.fire(s) == FireResult::Fired);
-    CHECK_EQ(static_cast<std::size_t>(1), reports.size());
+    fly(empty, s, 20);
+    REQUIRE_EQ(static_cast<std::size_t>(1), reports.size());
     CHECK(std::string(reports[0].what) == "swing");
     CHECK_EQ(0, reports[0].weapon);
-    CHECK(near(-160.0f, reports[0].point.z));  // 40 start + 120 reach
+    // Past 120 from its launch 20 ahead, within a tick's flight.
+    CHECK(reports[0].point.z < -140.0f);
+    CHECK(reports[0].point.z > -150.0f);
 }
 
 void weapon_projectile_blast_test() {
@@ -1116,13 +1134,6 @@ void weapon_projectile_blast_test() {
     CHECK(near(62.5f, direct.last.points));  // 50 x the MED 1.25
     CHECK(direct.last.kind == DamageKind::Direct);
 
-    // The 50-point blast reaches 65 and does not scale.
-    CHECK_EQ(1, splash.hits);
-    CHECK(splash.last.kind == DamageKind::Blast);
-    CHECK(splash.last.points > 47.0f);
-    CHECK(splash.last.points < 50.0f);
-    CHECK(!splash.last.scaled);
-
     CHECK_EQ(static_cast<std::size_t>(1), weapons.blasts().size());
     CHECK(near(50.4f, weapons.blasts()[0].radius));  // 72 x 0.7
     const Effect& effect = weapons.effects().back();
@@ -1136,6 +1147,17 @@ void weapon_projectile_blast_test() {
     CHECK_EQ(2, weapons.pieces.active_count());
 
     CHECK(std::string(reports[0].what) == "hit");
+
+    // The 50-point blast reaches 65 and does not scale; it goes off 0.375 s
+    // after the impact (0x12420f, 0x12433a).
+    CHECK_EQ(0, splash.hits);
+    weapons.tick(WeaponInput{}, s, 0.4f);
+    CHECK_EQ(1, splash.hits);
+    CHECK(splash.last.kind == DamageKind::Blast);
+    CHECK(splash.last.points > 47.0f);
+    CHECK(splash.last.points < 50.0f);
+    CHECK(!splash.last.scaled);
+    REQUIRE(reports.size() >= 2);
     CHECK(std::string(reports[1].what) == "blast");
 }
 
@@ -1225,6 +1247,8 @@ void weapon_enemy_fire_test() {
 
     weapons.enemy_fire(robot, hitscan, Vec3{}, Vec3{0.0f, 0.0f, -1.0f},
                        2000.0f);
+    CHECK_EQ(0, player.hits);  // a bullet flies (0x122f64)
+    weapons.tick(WeaponInput{}, s, 0.2f);
     CHECK_EQ(1, player.hits);
     // The robot's shot is unscaled by the difficulty here (1.0).
     CHECK(near(10.0f, player.last.points));
@@ -1236,6 +1260,7 @@ void weapon_enemy_fire_test() {
     for (int i = 0; i < 3; ++i) {
         weapons.tick(WeaponInput{}, s, 0.1f);
     }
+    weapons.tick(WeaponInput{}, s, 0.4f);
 
     CHECK(weapons.projectiles().empty());
     // The direct hit, then its own blast 50 back along the flight (60 from
@@ -1254,6 +1279,7 @@ void weapon_enemy_fire_test() {
     targets.add(&victim);
     weapons.enemy_fire(robot, hitscan, Vec3{}, Vec3{1.0f, 0.0f, 0.0f},
                        2000.0f);
+    weapons.tick(WeaponInput{}, s, 0.2f);
     CHECK_EQ(1, victim.hits);
     CHECK_EQ(static_cast<std::size_t>(1), weapons.puffs().size());
 }
@@ -1346,6 +1372,10 @@ void weapon_shotgun_blast_test() {
     weapons.inventory().grant(shotgun);
     weapons.inventory().add_ammo(shells, 1);
     CHECK(weapons.fire_record(shotgun, Shooter{}) == FireResult::Fired);
+    // The shot lands, its blast follows 0.375 s later (0x12433a).
+    for (int i = 0; i < 36; ++i) {
+        weapons.tick(WeaponInput{}, Shooter{}, 1.0f / 60.0f);
+    }
 
     // Struck at -480, the blast at -430: 70 from the one hit, 50 - 70 + 40 is
     // under half; 36 from the other.

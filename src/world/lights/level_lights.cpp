@@ -138,8 +138,12 @@ float LevelLights::energy_now(const MapLight& light,
         return 0.0f;
     }
 
+    // A fade below zero (0x11, 0x12) is dark, not the light's full energy.
     const int word = states->intensity(light.offset);
-    return light.intensity_word > 0 && word >= 0
+    if (word < 0) {
+        return 0.0f;
+    }
+    return light.intensity_word > 0
                ? light.energy * static_cast<float>(word) /
                      static_cast<float>(light.intensity_word)
                : light.energy;

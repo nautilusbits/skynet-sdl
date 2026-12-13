@@ -33,8 +33,8 @@ public:
         (void)restart;
     }
     virtual void hint(const std::string& text) { (void)text; }
-    /// An objective's line (DOS prints it only when longer than 2 characters;
-    /// sound 0x51 either way).
+    /// An objective's line (DOS prints and sounds it only when longer than 2
+    /// characters).
     virtual void objective(const std::string& text) { (void)text; }
     /// The top-left status line (pickups, MISSION COMPLETE ...).
     virtual void status(const std::string& text) { (void)text; }

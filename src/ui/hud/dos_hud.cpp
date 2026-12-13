@@ -84,7 +84,7 @@ DosHud::DosHud(retroeng::render::Renderer& renderer,
       art_(std::make_unique<HudArt>(renderer, data, set)),
       messages_([this](char c) {
           retroeng::render::BitmapFont* font = text_font();
-          return font ? font->advance(c) : 6;
+          return font ? dos_advance(*font, c) : 6;
       }) {
     messages_.sound_requested = [this](int id) {
         if (sound_requested) {
@@ -169,7 +169,7 @@ void DosHud::apply_text_layout() {
     messages_.set_layout(
         [this](char c) {
             retroeng::render::BitmapFont* current = text_font();
-            return current ? current->advance(c) : 6;
+            return current ? dos_advance(*current, c) : 6;
         },
         set_x(MessageBox::wrap_px),
         message_lines(set_y(message_box_rows),
@@ -345,7 +345,8 @@ void DosHud::draw_panel(const HudState& s, const HudText& text,
                 set_y(164) + (font->line_height() + 1) *
                                  static_cast<int>(i));
             retroeng::render::text_batcher::draw(
-                renderer_, *font, lines[i], f.panel_point(at.x, at.y), pixel,
+                renderer_, *font, dos_utf8(lines[i]),
+                f.panel_point(at.x, at.y), pixel,
                 text_colour);
         }
     }
@@ -393,7 +394,7 @@ void DosHud::draw_status(const HudText& text, const Frame& f) {
     for (const auto& [line, colour] : text.status) {
         const int y = StatusQueue::line_y(i++, font->line_height());
         retroeng::render::text_batcher::draw_shadowed(
-            renderer_, *font, line,
+            renderer_, *font, dos_utf8(line),
             Vec2{static_cast<float>(StatusQueue::line_x) * pixel,
                  static_cast<float>(y) * pixel},
             pixel, art_->colour(colour), art_->colour(status_shadow_index));
@@ -455,7 +456,8 @@ void DosHud::draw_lock(const HudState& s, const Frame& f) {
     const Vec2 at{c.x * f.unit,
                   c.y * f.unit + static_cast<float>(set_y(lock_drop)) * pixel};
     retroeng::render::text_batcher::draw_shadowed(
-        renderer_, *font, *s.lock, at, pixel, art_->colour(countdown_index),
+        renderer_, *font, dos_utf8(*s.lock), at, pixel,
+        art_->colour(countdown_index),
         art_->colour(status_shadow_index), 1,
         retroeng::render::TextAlign::centre);
 }

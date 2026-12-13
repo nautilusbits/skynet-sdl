@@ -92,14 +92,14 @@ void BehaviourBridge::hint(int source, int index, const std::string& text) {
 void BehaviourBridge::objective(int source, int index, int left,
                                 const std::string& text) {
     (void)source;
+    // 0x137fd0 types (and sounds, 0x12fa3d) only a text past 2 characters;
+    // a shorter one or none is silent.
     if (text.size() > 2) {
         const std::string shown = parts_.pilot.expand(text);
         parts_.typing.start(shown, parts_.clock);
         if (SessionListener* listener = parts_.report.listener()) {
             listener->objective(shown);
         }
-    } else if (audio::SoundBank* bank = parts_.sounds.bank()) {
-        bank->play_2d(objective_sound);
     }
 
     parts_.report.log("objective " + std::to_string(index + 1) + " done, " +

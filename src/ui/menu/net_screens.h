@@ -17,6 +17,7 @@
 #include "retroeng/net/master/master_browser.h"
 #include "retroeng/net/net_address.h"
 #include "formats/net_level_list.h"
+#include "gameplay/hud/hud_font.h"
 #include "ui/menu/list_scroll.h"
 #include "ui/menu/menu_input.h"
 #include "ui/menu/menu_item.h"
@@ -129,8 +130,8 @@ protected:
     static void value(MenuPainter& p, const retroeng::render::Rect& box,
                       std::string text, bool centred,
                       const std::optional<std::string>& cursor_text,
-                      const std::optional<retroeng::Vec4>& colour =
-                          std::nullopt);
+                      const std::optional<retroeng::Vec4>& colour,
+                      hud::TextOrigin origin);
 
 private:
     bool on_screen_keyboard() const;

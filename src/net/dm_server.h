@@ -211,7 +211,7 @@ public:
     /// player, already dead).
     bool hit(int victim, float damage, int attacker, int weapon);
 
-    /// DOS armour (handler 0x122652, as Soldier::hurt): it wears by 82/65536
+    /// DOS armour (handler 0x122b52, as Soldier::hurt): it wears by 82/65536
     /// per point of the hit and lets (1 - armour) of it through.
     static void apply_damage(DmPlayer& player, float points);
 

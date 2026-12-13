@@ -47,6 +47,15 @@ TEST_CASE("prs: all") {
         CHECK(p.keys() == std::vector<std::string>({"A"}));
     }
 
+    // Bytes past 0x7F are letters, not blanks (CP866 "ПРИВЕТ" of a
+    // localized data set).
+    {
+        const std::vector<std::uint8_t> bytes = ascii(
+            "HELLO = \x8F\x90\x88\x82\x85\x92 \r\n");
+        const PrsFile p = PrsFile::parse(ByteSpan{bytes});
+        CHECK_EQ(std::string("\x8F\x90\x88\x82\x85\x92"), p.text("HELLO"));
+    }
+
     // Sections keep lower-cased frames in order and drop single-frame objects.
     {
         const std::vector<std::uint8_t> bytes = ascii(

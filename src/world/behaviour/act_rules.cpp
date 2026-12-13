@@ -232,8 +232,8 @@ std::optional<MoverParams> ActRules::mover(int act) {
             speed = span >= 2048.0f ? slide_speed_fast : slide_speed_slow;
             break;
         case MoverFamily::Slide5F:
-            // Constant speed = the free fall's mean over the drop (0x1385a0
-            // accelerates from rest).
+            // The free fall's mean over the drop, for listeners; the tick
+            // accelerates from rest as 0x1385a0 does.
             speed = std::sqrt(fall_gravity * span / 2.0f);
             break;
         case MoverFamily::Jump:

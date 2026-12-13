@@ -178,6 +178,13 @@ void Enemy::alarmed(const retroeng::Vec3& spot) {
         return;
     }
 
+    // The shot's origin it saw beats a noise or a neighbour's place: a
+    // bullet that lands after the shot's noise sets the victim off (combat,
+    // alarm) after the witness was told where he shot from.
+    if (alert_state_ == RobotAlert::Investigate && witness_spot_) {
+        return;
+    }
+
     spot_ = spot;
     if (alert_state_ == RobotAlert::Investigate ||
         alert_state_ == RobotAlert::Search) {
@@ -197,6 +204,7 @@ void Enemy::witnessed(const retroeng::Vec3& origin) {
 
     spot_ = origin;
     searching_ = false;
+    witness_spot_ = true;
     enter(RobotAlert::Investigate, walk_max);
 }
 
@@ -243,6 +251,7 @@ void Enemy::enter(RobotAlert state, float time) {
 }
 
 void Enemy::start_search(const retroeng::Vec3& spot, const retroeng::Vec3& way) {
+    witness_spot_ = false;
     spot_ = spot;
     search_spot_ = spot;
     searching_ = false;

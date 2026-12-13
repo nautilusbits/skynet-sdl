@@ -300,10 +300,10 @@ void dormant_test() {
     CHECK(near(200.0f, robot.hp(), 1e-4f));
     CHECK(!robot.dead());
 
-    // Out of reach it waits; within sub+2 it teleports in, alive.
+    // Out of reach it waits; within sub+2 of his eye it teleports in, alive.
     robots.tick(dos_dt, Vec3{1010.0f, 0.0f, 0.0f});
     CHECK(!robot.alive());
-    robots.tick(dos_dt, Vec3{1000.0f, 0.0f, 0.0f});
+    robots.tick(dos_dt, Vec3{997.0f, 0.0f, 0.0f});  // his eye 999.8 off
     CHECK(robot.alive());
     CHECK(!robot.dead());
     CHECK_EQ(0.0f, robot.dormant_distance());
@@ -984,6 +984,63 @@ void data_robot_walls(const GameData& data) {
     }
 }
 
+/// The nearest drawn triangle's world normal along a ray, facing it.
+std::optional<Vec3> brute_normal(const EnemyPart& part, Vec3 from, Vec3 dir) {
+    const skynet::formats::Model3D& model = *part.model->model;
+    const auto& verts = model.frames()[static_cast<std::size_t>(part.frame)];
+    float best = 3.0e38f;
+    std::optional<Vec3> normal;
+    for (const skynet::formats::ModelFace& face : model.faces()) {
+        for (const auto& c : skynet::formats::Model3D::triangle_fan(face)) {
+            Vec3 p[3];
+            for (int k = 0; k < 3; ++k) {
+                const auto v = skynet::formats::Model3D::to_y_up(
+                    verts[static_cast<std::size_t>(
+                        face.indices[static_cast<std::size_t>(c[k])])]);
+                p[k] = part.world.transform_point(Vec3{v.x, v.y, v.z});
+            }
+            float t = 0.0f;
+            if (retroeng::physics::intersect::ray(
+                    from, dir, Triangle{p[0], p[1], p[2], -1}, t) &&
+                t < best) {
+                best = t;
+                Vec3 n = retroeng::normalize(
+                    retroeng::cross(p[1] - p[0], p[2] - p[0]));
+                normal = retroeng::dot(n, dir) > 0.0f ? -n : n;
+            }
+        }
+    }
+    return normal;
+}
+
+/// Issue #99: DOS throws a shot's impact pieces off the struck polygon's
+/// normal (FUN_0012311f 0x123526, [edi+0x14]) on a robot as on a wall; the
+/// port bounced them straight back along the shot.
+void data_struck_face_normal(const GameData& data) {
+    constexpr int hk_bomber = 5;
+    DataRig rig(data);
+    Enemy& robot = rig.robots.add(hk_bomber, air);
+    EnemyPart& hull = robot.root();
+    REQUIRE(hull.model != nullptr);
+    int checked = 0;
+    for (int k = 0; k < 8; ++k) {
+        const float angle = 0.4f + 0.7f * static_cast<float>(k);
+        const Vec3 dir = retroeng::normalize(
+            Vec3{std::cos(angle), -0.3f, std::sin(angle)});
+        const Vec3 from = hull.world.translation() - dir * 1500.0f;
+        float d = 0.0f;
+        const std::optional<Vec3> want = brute_normal(hull, from, dir);
+        if (!want || !hull.ray(from, dir, 3000.0f, d)) {
+            continue;
+        }
+
+        ++checked;
+        const Vec3 got = hull.hit_normal(from, dir, 3000.0f);
+        CHECK(retroeng::dot(*want, got) > 0.999f);
+    }
+    CHECK(checked > 0);
+}
+
 void data_tests() {
     const std::unique_ptr<GameData> data = real_data();
     if (data == nullptr) {
@@ -992,6 +1049,7 @@ void data_tests() {
 
     data_segment_shots(*data);
     data_drawn_frame(*data);
+    data_struck_face_normal(*data);
     data_fire_roll(*data);
     data_robot_walls(*data);
 

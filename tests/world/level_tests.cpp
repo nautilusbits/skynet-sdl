@@ -1,6 +1,7 @@
 #include "support/test_support.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -270,10 +271,11 @@ void model_vert(Bytes& bytes, int x, int y, int z) {
         .u32(static_cast<std::uint32_t>(z));
 }
 
-void model_face(Bytes& bytes, int texture) {
+void model_face(Bytes& bytes, int texture,
+                std::array<int, 3> corners = {0, 1, 2}) {
     bytes.u8(3).u8(0).u16(texture).u32(0);
-    for (int k = 0; k < 3; ++k) {
-        bytes.u32(static_cast<std::uint32_t>(k * 12)).u16(0).u16(0);
+    for (const int corner : corners) {
+        bytes.u32(static_cast<std::uint32_t>(corner * 12)).u16(0).u16(0);
     }
 }
 
@@ -290,10 +292,10 @@ Bytes words_model() {
     model_vert(bytes, 256, 0, 0);
     model_vert(bytes, 0, 0, 256);
     model_vert(bytes, 0, 256, 0);
-    model_face(bytes, 7);      // flat colour 7 (bank 0)
-    model_face(bytes, 0x80);   // bank 1, record 0 (no TEXTURE.001)
-    model_face(bytes, 1280);   // bank 10, record 0
-    model_face(bytes, 1282);   // bank 10, record 2 (animated)
+    model_face(bytes, 7, {0, 1, 3});     // flat colour 7 (bank 0)
+    model_face(bytes, 0x80, {0, 3, 2});  // bank 1, record 0 (no TEXTURE.001)
+    model_face(bytes, 1280);             // bank 10, record 0
+    model_face(bytes, 1282, {1, 3, 2});  // bank 10, record 2 (animated)
     CHECK_EQ(static_cast<std::size_t>(faces_end), bytes.size());
     return bytes;
 }
@@ -313,6 +315,24 @@ ModelSurface triangle_surface(TextureHandle texture, int flat_index,
     surface.normals.assign(3, normal);
     surface.indices = {0, 1, 2};
     return surface;
+}
+
+/// BLG2.3D's flaw (#96): a textured face, a flat-colour copy of it over the
+/// same corners from another start, and a copy facing the other way.
+Bytes duplicate_model() {
+    constexpr int vertex_offset = 0x40;
+    constexpr int faces_offset = vertex_offset + 3 * 12;
+    constexpr int faces_end = faces_offset + 3 * 32;
+    Bytes bytes =
+        model_header("v2.7", 3, 3, vertex_offset, faces_end, faces_offset);
+    model_vert(bytes, 0, 0, 0);
+    model_vert(bytes, 256, 0, 0);
+    model_vert(bytes, 0, 0, 256);
+    model_face(bytes, 1280);
+    model_face(bytes, 7, {1, 2, 0});
+    model_face(bytes, 7, {2, 1, 0});
+    CHECK_EQ(static_cast<std::size_t>(faces_end), bytes.size());
+    return bytes;
 }
 
 // ---- TextureStore ------------------------------------------------------------
@@ -543,6 +563,23 @@ void model_mesh_tests() {
         }
         // A word at or below 0xFF keeps its flat colour whatever the skin.
         CHECK_EQ(77, skinned[0].key.flat_index);
+    }
+
+    // A face over an earlier face's corners, facing the same way, is dropped:
+    // DOS draws whole polygons, so the earlier one shows and no triangle of the
+    // copy fights it (#96). The copy facing the other way stays.
+    const std::optional<Model3D> copies = Model3D::parse(duplicate_model());
+    CHECK(copies.has_value());
+    if (copies) {
+        const std::vector<ModelSurface> drawn =
+            ModelMesh::surfaces(*copies, textures);
+        CHECK_EQ(2u, drawn.size());
+        if (drawn.size() == 2) {
+            CHECK_EQ(77, drawn[0].key.flat_index);
+            CHECK_EQ(3u, drawn[0].vertices.size());
+            near_vec(Vec3{0, -1, 0}, drawn[0].normals[0]);
+            CHECK_EQ(3u, drawn[1].vertices.size());
+        }
     }
 
     // Outward normal: the stored one when it agrees with the winding, else the

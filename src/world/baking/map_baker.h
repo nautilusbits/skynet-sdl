@@ -28,7 +28,7 @@ namespace skynet::baking {
 class MapBaker {
 public:
     /// The baker's own version: bump it when what a bake produces changes.
-    static constexpr const char* tool_version = "14";
+    static constexpr const char* tool_version = "15";
 
     /// The side of the map cells the static batch is split by, world units.
     static constexpr float cell_size = formats::MapFile::cell_size;

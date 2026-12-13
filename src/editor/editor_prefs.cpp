@@ -431,6 +431,9 @@ EditorPrefs read_prefs(const JsonItem& root) {
     }
     p.asset_map_only = read_bool(root, "assetMapOnly", p.asset_map_only);
     p.asset_search = read_string(root, "assetSearch").value_or("");
+    p.asset_thumb = read_float(root, "assetThumb", p.asset_thumb,
+                               retroeng::editor::AssetsPanel::min_thumb,
+                               retroeng::editor::AssetsPanel::max_thumb);
 
     p.save_mod.reset();
     const std::optional<std::string> save_mod = read_string(root, "saveMod");
@@ -762,6 +765,7 @@ std::string EditorPrefs::to_json() const {
     }
     w.write_boolean("assetMapOnly", asset_map_only);
     w.write_string("assetSearch", asset_search);
+    w.write_number("assetThumb", static_cast<double>(asset_thumb));
     if (save_mod.has_value()) {
         w.write_string("saveMod", *save_mod);
     } else {

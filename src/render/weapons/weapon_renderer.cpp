@@ -132,6 +132,15 @@ float WeaponRenderer::tumble_angle(const AmmoRecord& ammo,
            static_cast<float>(cycle) * full_turn;
 }
 
+retroeng::Vec3 WeaponRenderer::thrown_centre(const ProjectilePose& p,
+                                             float height) {
+    if (!p.planted) {
+        return p.position;
+    }
+
+    return p.position + retroeng::Vec3{0.0f, height / 2.0f, 0.0f};
+}
+
 bool WeaponRenderer::draw_thrown_model(const ProjectilePose& p, float height,
                                        std::int64_t animation_ms) {
     if (SpriteRules::is_item(p.ammo.sprite)) {
@@ -145,7 +154,7 @@ bool WeaponRenderer::draw_thrown_model(const ProjectilePose& p, float height,
     }
 
     const retroeng::Mat4 world = model->tumbled(
-        p.position, height, p.velocity, tumble_angle(p.ammo, animation_ms));
+        thrown_centre(p, height), height, p.velocity, tumble_angle(p.ammo, animation_ms));
     sprite_models_.draw(*model, world,
                         static_cast<float>(animation_ms) / 1000.0f, thrown_seed);
     return true;
@@ -347,7 +356,8 @@ void WeaponRenderer::capture(const WeaponSystem& weapons, WeaponFrame& frame,
     frame.projectiles.reserve(weapons.projectiles().size());
     for (const Projectile& p : weapons.projectiles()) {
         frame.projectiles.push_back(ProjectilePose{
-            p.lobbed(), p.ammo(), p.drawn_at(alpha), p.velocity});
+            p.lobbed(), p.ammo(), p.drawn_at(alpha), p.velocity,
+            p.fuse.has_value()});
     }
 
     frame.pieces.assign(weapons.pieces.slots(),
@@ -431,9 +441,11 @@ void WeaponRenderer::draw(const WeaponFrame& weapons, const Vec3& eye,
                     continue;
                 }
 
-                draw_billboard(look(*s, false), eye, p.position,
+                const float height =
+                    static_cast<float>(s->texture.height) * scale;
+                draw_billboard(look(*s, false), eye, thrown_centre(p, height),
                                static_cast<float>(s->texture.width) * scale,
-                               static_cast<float>(s->texture.height) * scale,
+                               height,
                                s->texture.frame_at(animation_ms));
             }
         } else if (!p.lobbed && !p.ammo.model.empty() &&

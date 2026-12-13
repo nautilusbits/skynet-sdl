@@ -12,8 +12,12 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <vector>
 
+#include "retroeng/audio/mixer.h"
+#include "audio/sound_bank.h"
+#include "audio/sound_event.h"
 #include "gameplay/robot_fight.h"
 #include "world/collision/level_collision.h"
 
@@ -438,6 +442,46 @@ void mine_low_prop_test(const GameData& data) {
     CHECK(!mine->alive());
 }
 
+// ---------------------------------------------------- death sounds
+
+/// EnemyKill's explosion (v1.01 0x124793) plays one of the four explosion
+/// sounds (0x21 + rand & 3) for the robot itself, as for its segments.
+void death_sound_test(const GameData& data) {
+    retroeng::audio::Mixer mixer;
+    skynet::audio::SoundBank sounds(mixer, [](std::string_view) {
+        return std::optional<std::vector<std::uint8_t>>(
+            std::vector<std::uint8_t>(64));
+    });
+    std::vector<skynet::audio::SoundEvent> trace;
+    sounds.trace = [&trace](const skynet::audio::SoundEvent& e) {
+        trace.push_back(e);
+    };
+
+    Rig rig(data, world(), RobotAi::Classic, Vec3{0.0f, 0.0f, -3000.0f});
+    rig.robots->sounds = &sounds;
+    std::set<char> ids;
+    for (int i = 0; i < 24; ++i) {
+        const int type = i % 2 == 0 ? drone_type : raptor_type;
+        Enemy& robot = rig.robots->add(type, Vec3{});
+        const Vec3 centre =
+            robot.position() + Vec3{0.0f, robot.body_height() * 0.5f, 0.0f};
+        trace.clear();
+        robot.take_damage(Damage{robot.max_hp() * 2.0f, DamageKind::Direct,
+                                 robot.centre(), true});
+        for (const skynet::audio::SoundEvent& e : trace) {
+            const bool explosion =
+                e.name.size() > 5 &&
+                (e.name.rfind("EXPLO", 0) == 0 || e.name.rfind("explo", 0) == 0);
+            if (e.position && retroeng::distance(*e.position, centre) < 1.0f &&
+                explosion) {
+                ids.insert(e.name[5]);
+            }
+        }
+        rig.step();
+    }
+    CHECK(ids.size() > 1);
+}
+
 }  // namespace
 
 TEST_SUITE("robot_combat") {
@@ -462,6 +506,7 @@ TEST_CASE("robot_combat: game data") {
     hurt_cover_test(*data, drone_type, true);
     hurt_cover_test(*data, t800_type, false);
     mine_low_prop_test(*data);
+    death_sound_test(*data);
 }
 
 }  // TEST_SUITE

@@ -10,6 +10,7 @@
 #include "retroeng/core/math.h"
 #include "retroeng/render/bitmap_font.h"
 #include "retroeng/render/renderer.h"
+#include "gameplay/hud/hud_font.h"
 #include "ui/hud/dos_hud.h"
 
 namespace skynet::hud {
@@ -219,7 +220,7 @@ void DosHud::say(retroeng::render::BitmapFont& font, std::string_view text,
                  const Vec2& at, int pixel, const Frame& f,
                  const Vec4& colour, retroeng::render::TextAlign align) {
     retroeng::render::text_batcher::draw_shadowed(
-        renderer_, font, text,
+        renderer_, font, dos_utf8(text),
         Vec2{static_cast<float>(std::nearbyint(at.x)),
              static_cast<float>(std::nearbyint(at.y))} *
             f.unit,

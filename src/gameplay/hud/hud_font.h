@@ -32,6 +32,28 @@ std::string font_file_name(int font);
 /// 7 -> 11.
 int hi_res_font(int font);
 
+/// DOS text (one byte a glyph, the FNT's codepoint) as the UTF-8 the engine
+/// font decodes: byte 0x8F becomes U+008F. A localized FNT keeps its letters
+/// at those bytes (e.g. CP866 Cyrillic).
+std::string dos_utf8(std::string_view dos);
+
+/// Where a string drawn in an FNT font comes from.
+enum class TextOrigin {
+    /// DOS data (PRS, briefings, game tables): one byte a glyph.
+    dos,
+    /// Already UTF-8: our own files, settings, mods, the network, typed text.
+    utf8,
+};
+
+/// `text` as the UTF-8 the engine font decodes: DOS text through dos_utf8,
+/// UTF-8 as it is. Bytes alone cannot tell: CP866 "sam" (E1 A0 AC) is valid
+/// UTF-8.
+std::string font_text(std::string_view text, TextOrigin origin);
+
+/// Pixels DOS byte `c` advances in `font`: byte 0xC0 is glyph 0xC0, never a
+/// negative char (a Windows-1251 'А' of a localized FNT).
+int dos_advance(const retroeng::render::BitmapFont& font, char c);
+
 /// A parsed FNT as a BitmapFont.
 retroeng::render::BitmapFont from_fnt(const formats::FntFont& fnt);
 

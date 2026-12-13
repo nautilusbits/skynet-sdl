@@ -157,8 +157,8 @@ void face(GameSession& session, const Vec3& feet, const Vec3& at) {
     }
 }
 
-/// Stands the soldier by a record with his eye near it: a free spot on a ring
-/// around it from which the crosshair sees it (a mesh: the ray strikes its
+/// Stands the soldier by a record with his eye within its reach: a free spot
+/// on a ring around it from which he sees it (a mesh: the ray strikes its
 /// triangles), facing it; a sprite (a gate) with nothing free around takes the
 /// eye on it, as the behaviour tests do.
 void use_record(GameSession& session, int off) {
@@ -195,16 +195,14 @@ void use_record(GameSession& session, int off) {
                 continue;
             }
 
+            // The key reaches a gate within 60 of the eye (v1.01 0x13868d).
             const Vec3 to = at - eye;
-            bool reach = false;
-            if (mesh) {
+            bool reach = to.length() <= behaviour::ActRules::prox_gate_radius;
+            if (mesh && reach) {
                 retroeng::physics::Hit hit;
                 reach = session.world().raycast(eye, to, to.length() + 1.0f,
                                                 hit) &&
                         hit.owner == off;
-            } else {
-                reach = to.length() <= behaviour::ActRules::prox_gate_radius +
-                                           behaviour::ActRules::player_radius;
             }
             if (reach) {
                 best = feet;

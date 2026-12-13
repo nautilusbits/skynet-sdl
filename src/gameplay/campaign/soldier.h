@@ -49,14 +49,22 @@ public:
     std::function<void(float)> remote;
 
     retroeng::Vec3 centre() const override;
+    /// A blast measures its distance to his eye (0x124a40).
+    retroeng::Vec3 blast_origin() const override;
     float radius() const override { return 0.0f; }
     bool alive() const override { return health > 0.0f; }
-    void take_damage(const Damage& damage) override { hurt(damage.points); }
+    /// A blast also shoves him: unit(eye - blast) x points >> 9 into his 8.8
+    /// speed, half the points in u/s (0x124b0c).
+    void take_damage(const Damage& damage) override;
+    float crouch() const override;
 
-    /// A hit of `points` through the armour (handler 0x122652). The soldier
+    /// A hit of `points` through the armour (handler 0x122b52). The soldier
     /// grunts on every hit he lives through except the silent ones: the
     /// water's and the radiation's.
     void hurt(float points, bool silent = false);
+    /// A drowning hit: silent, and DOS clears the red flash after it
+    /// (0x12eb86: and [0x2f17a], -2), so the screen stays clear.
+    void drown(float points);
 
     /// A health pickup: a percentage of the bar, capped at the bar.
     void heal_percent(int percent);
@@ -68,6 +76,13 @@ public:
     player::PlayerController& player() const noexcept { return *player_; }
 
 private:
+    static constexpr float shove_per_point = 0.5f;
+
+    enum class Voice { Grunt, Silent };
+    enum class Flash { Shown, Cleared };
+
+    void take(float points, Voice voice, Flash flash);
+
     player::PlayerController* player_ = nullptr;
 };
 

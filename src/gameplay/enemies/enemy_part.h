@@ -121,8 +121,16 @@ public:
     /// rigid.
     bool ray(const retroeng::Vec3& origin, const retroeng::Vec3& direction,
              float max, float& distance) const override;
+    /// The struck triangle's normal in world axes, facing the ray.
+    retroeng::Vec3 hit_normal(const retroeng::Vec3& origin,
+                              const retroeng::Vec3& direction,
+                              float max) const override;
 
 private:
+    /// ray() and hit_normal(): the nearest struck triangle within `max`, its
+    /// distance and its world normal facing the ray.
+    bool nearest(const retroeng::Vec3& origin, const retroeng::Vec3& direction,
+                 float max, float& distance, retroeng::Vec3& normal) const;
     /// The quick reject's radius: round the origin through the drawn
     /// frame's farthest vertex.
     float reach() const;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "core/game_zones.h"
 #include "formats/map_file.h"
@@ -9,6 +10,7 @@
 #include "core/view_matrix.h"
 #include "retroeng/core/prof.h"
 #include "retroeng/physics/collision_world.h"
+#include "retroeng/physics/intersect.h"
 
 namespace skynet::vehicles {
 
@@ -56,6 +58,7 @@ void VehicleController::enter(missions::VehicleMode mode, bool entry_rise) {
     speed = 0.0f;
     wheel_ = 0.0f;
     tilt_pitch_ = tilt_roll_ = roll_ = 0.0f;
+    yaw_rate_ = pitch_rate_ = 0.0f;
     aim_yaw = aim_pitch = 0.0f;
     dip_ = lean_ = 0.0f;
     engine_pitch_ = 1.0f;
@@ -74,9 +77,10 @@ void VehicleController::enter(missions::VehicleMode mode, bool entry_rise) {
             jeep_radius, {retroeng::Vec3{0.0f, jeep_radius, 0.0f}});
         body_.eye = jeep_eye;
         body_.pitch = 0.0f;
+        seat_wheels();
     } else {
         sphere_ = retroeng::physics::SphereBody(
-            hk_radius, {retroeng::Vec3{0.0f, hk_radius, 0.0f}});
+            hk_radius, {retroeng::Vec3{0.0f, hk_eye, 0.0f}});
         if (entry_rise) {
             // The marker's eye + 400; the body hangs hk_eye under it.
             body_.position += retroeng::Vec3{
@@ -97,6 +101,9 @@ void VehicleController::resume(float car_yaw_v, float aim_yaw_v,
     aim_yaw = aim_yaw_v;
     aim_pitch = aim_pitch_v;
     speed = speed_v;
+    if (mode_ == missions::VehicleMode::Jeep) {
+        seat_wheels();
+    }
     snapshot();
 }
 
@@ -134,9 +141,9 @@ void VehicleController::step(player::PlayerController& body,
     const float mouse_yaw = tick.look_x * player::PlayerController::mouse_radians;
     const float mouse_pitch =
         tick.look_y * player::PlayerController::mouse_radians;
-    mouse_yaw_ = -mouse_yaw;
-    mouse_pitch_ = tilt_by(mouse_pitch);
     if (mode_ == missions::VehicleMode::Jeep) {
+        mouse_yaw_ = -mouse_yaw;
+        mouse_pitch_ = tilt_by(mouse_pitch);
         aim_yaw -= mouse_yaw;
         aim_pitch = std::clamp(
             aim_pitch - mouse_pitch +
@@ -145,11 +152,7 @@ void VehicleController::step(player::PlayerController& body,
         car_yaw += turn * jeep_key_turn_rate * dt;
         drive(dt, fwd, str);
     } else {
-        body.yaw += turn * hk_turn_rate * dt - mouse_yaw;
-        body.pitch = std::clamp(
-            body.pitch - mouse_pitch +
-                tilt * player::PlayerController::key_look_rate * dt,
-            -hk_pitch_max, hk_pitch_max);
+        turn_hk(dt, turn, tilt, retroeng::Vec2{tick.look_x, tick.look_y});
         const float vert = (held(tick, actions.jump) ? 1.0f : 0.0f) -
                            (held(tick, actions.crouch) ? 1.0f : 0.0f);
         hover(dt, fwd, str, vert, held(tick, actions.run));
@@ -159,110 +162,301 @@ void VehicleController::step(player::PlayerController& body,
 // ------------------------------------------------------------------ jeep
 
 void VehicleController::drive(float dt, float fwd_in, float str_in) {
-    // The state a ram puts back: taken before the wheel turns the heading, as
-    // DOS saves it (0x237b4) before 0x135201 steers.
+    if (retroeng::distance(body_.position, last_pos_) > jeep_teleport) {
+        seat_wheels();
+    }
+
+    pedals(dt, fwd_in, str_in);
+
+    // DOS 0x135c95: the state a blocked move puts back, saved after the
+    // pedals and before the wheel turns the heading.
     const retroeng::Vec3 pre_pos = body_.position;
     const float pre_yaw = car_yaw;
-    const bool grounded = on_floor_;
-    wheel_ = std::fabs(str_in) > 0.1f
-                 ? std::clamp(wheel_ + str_in * jeep_wheel_rate * dt, -1.0f,
-                              1.0f)
-                 : move_toward(wheel_, 0.0f, jeep_wheel_rate * dt);
-    const float spd = std::fabs(speed);
-    if (grounded && spd > jeep_gear) {
-        const float rate =
-            std::clamp(wheel_ * jeep_turn_k / spd, -jeep_turn_max,
-                       jeep_turn_max);
-        car_yaw -= (speed < 0.0f ? -rate : rate) * dt;
+    const float pre_speed = speed;
+    const std::array<Wheel, wheel_count> pre_wheels = wheels_;
+    const Pose pre_pose = pose_;
+
+    steer(dt);
+    place_wheels();
+
+    // DOS 0x135dec: the car moves by its speed in x/z alone.
+    const retroeng::Vec3 ahead{-std::sin(car_yaw), 0.0f, -std::cos(car_yaw)};
+    body_.position += ahead * (speed * dt);
+
+    fall_wheels(dt);
+    ground_wheels();
+    settle_body();
+
+    // DOS 0x136193: downhill pulls, uphill holds back while a wheel is down,
+    // within the pedals' range.
+    if (on_floor_) {
+        speed = std::clamp(speed - jeep_accel * pose_.ahead.y * dt,
+                           -jeep_reverse_speed, jeep_max_speed);
     }
 
-    const retroeng::Vec3 ahead{-std::sin(car_yaw), 0.0f, -std::cos(car_yaw)};
-    if (grounded) {
-        if (fwd_in > 0.1f) {
-            // DOS 0x135744: the throttle whatever the sign (backing is gear
-            // 1, 0x135c67); the nose rises by what it adds, less the settle.
-            const float push =
-                jeep_accel / std::max(1.0f, std::floor(speed / jeep_gear)) * dt;
-            speed = std::min(speed + push, jeep_max_speed);
-            dip_ = std::clamp(dip_ - (push - jeep_dip_settle * dt),
-                              -jeep_dip_max, 0.0f);
-            skid_cooldown_ = 0.0f;
-        } else if (fwd_in < -0.1f) {
-            if (speed > jeep_skid_speed) {
-                skid_cooldown_ -= dt;
-                if (skid_cooldown_ <= 0.0f) {
-                    skid_cooldown_ = 0.9f;
-                    if (sound) {
-                        sound(sound_skid);
-                    }
+    // DOS 0x13627e: a robot or a breakable first (ObjHit), then any mesh the
+    // hull touches undoes the tick (0x135db4): the speed negated, the wheel
+    // centred, sound 30.
+    on_wall_ = false;
+    const RamOutcome ram_outcome = ram_after_move(pre_pos, pre_yaw, dt);
+    const bool rammed = ram_outcome == RamOutcome::Bounced ||
+                        ram_outcome == RamOutcome::Stopped;
+    if (rammed || (ram_outcome == RamOutcome::None && hull_blocked())) {
+        if (!rammed) {
+            if (sound) {
+                sound(sound_crash);
+            }
+            speed = -pre_speed;
+            wheel_ = 0.0f;
+        }
+
+        body_.position = pre_pos;
+        car_yaw = pre_yaw;
+        wheels_ = pre_wheels;
+        pose_ = pre_pose;
+        on_wall_ = true;
+    }
+
+    // A wheel on the ground has no vertical speed of the car's (DOS
+    // 0x135f9b); in the air the car falls with its wheels.
+    float fall = 0.0f;
+    for (const Wheel& w : wheels_) {
+        fall += w.vy / wheel_count;
+    }
+    body_.velocity = retroeng::Vec3{ahead.x * speed,
+                                    on_floor_ ? 0.0f : fall,
+                                    ahead.z * speed};
+    body_.set_contact(on_floor_, floor_owner_, pose_.up);
+    last_pos_ = body_.position;
+    aim_view(dt);
+}
+
+void VehicleController::pedals(float dt, float fwd_in, float str_in) {
+    // Throttle and brake need a rear wheel down (0x135727).
+    bool pedal = false;
+    if (rear_down_ > 0 && fwd_in > 0.1f) {
+        // DOS 0x135744: the throttle whatever the sign (backing is gear 1,
+        // 0x135c67); the nose rises by what it adds, less the settle.
+        const float push =
+            jeep_accel / std::max(1.0f, std::floor(speed / jeep_gear)) * dt;
+        speed = std::min(speed + push, jeep_max_speed);
+        dip_ = std::clamp(dip_ - (push - jeep_dip_settle * dt), -jeep_dip_max,
+                          0.0f);
+        skid_cooldown_ = 0.0f;
+        pedal = true;
+    } else if (rear_down_ > 0 && fwd_in < -0.1f) {
+        if (speed > jeep_skid_speed) {
+            skid_cooldown_ -= dt;
+            if (skid_cooldown_ <= 0.0f) {
+                skid_cooldown_ = 0.9f;
+                if (sound) {
+                    sound(sound_skid);
                 }
             }
-
-            speed = std::max(speed - jeep_brake * dt, -jeep_reverse_speed);
-            dip_ = std::min(dip_ + jeep_brake * dt / 2.0f, jeep_dip_max);
-        } else {
-            speed = move_toward(speed, 0.0f, jeep_drag * dt);
-            dip_ = move_toward(dip_, 0.0f, jeep_dip_coast * dos_fps * dt);
-            skid_cooldown_ = 0.0f;
         }
 
-        // DOS 0x135a7e: the wheel leans the view into the turn, more with
-        // speed.
-        lean_ = -wheel_ * speed * jeep_lean;
-
-        // Downhill pulls, uphill holds back: 1148*sin of the slope along the
-        // heading, within the pedals' range (DOS 0x136193).
-        speed = std::clamp(
-            speed +
-                jeep_accel * retroeng::dot(body_.floor_normal(), ahead) * dt,
-            -jeep_reverse_speed, jeep_max_speed);
+        speed = std::max(speed - jeep_brake * dt, -jeep_reverse_speed);
+        dip_ = std::min(dip_ + jeep_brake * dt / 2.0f, jeep_dip_max);
+        pedal = true;
     }
 
-    const float vy = grounded ? 0.0f : body_.velocity.y - jeep_gravity * dt;
-    body_.velocity =
-        retroeng::Vec3{ahead.x * speed, vy, ahead.z * speed};
-    body_.position += world_->depenetrate(sphere_, body_.position, skin);
-    const retroeng::Vec3 before = body_.position;
-    move_and_slide(dt, grounded, jeep_floor_min_y);
-    if (on_floor_) {
-        // DOS 0x135f9b: landing zeroes the wheel's fall; nothing throws the
-        // car up off a ramp.
-        body_.velocity.y = 0.0f;
+    // The steering keys need a front wheel down (0x13588d).
+    steered_ = front_down_ > 0 && std::fabs(str_in) > 0.1f;
+    if (steered_) {
+        wheel_ = std::clamp(wheel_ + str_in * jeep_wheel_rate * dt, -1.0f, 1.0f);
     }
 
-    const bool rammed = ram_after_move(pre_pos, pre_yaw, dt);
-    if (!rammed && std::fabs(speed) > jeep_bounce_speed && on_wall_ &&
-        retroeng::distance(body_.position, before) <
-            std::fabs(speed) * dt * 0.2f) {
-        // A wall throws the car back at the speed it came in with; the wheel
-        // snaps straight.
-        if (sound) {
-            sound(sound_crash);
+    // Off the pedals with any wheel down the car coasts (0x13593c).
+    if (pedal || !on_floor_) {
+        return;
+    }
+
+    speed = move_toward(speed, 0.0f, jeep_drag * dt);
+    dip_ = move_toward(dip_, 0.0f, jeep_dip_coast * dos_fps * dt);
+    skid_cooldown_ = 0.0f;
+}
+
+void VehicleController::steer(float dt) {
+    if (!steered_) {
+        wheel_ = move_toward(wheel_, 0.0f, jeep_wheel_rate * dt);
+    }
+
+    if (front_down_ == 0) {
+        return;
+    }
+
+    // DOS 0x135a7e: the wheel leans the view into the turn, more with speed;
+    // above 21.45 u/s it turns the heading, reversed when backing.
+    lean_ = -wheel_ * speed * jeep_lean;
+    const float spd = std::fabs(speed);
+    if (spd <= jeep_gear) {
+        return;
+    }
+
+    const float rate =
+        std::clamp(wheel_ * jeep_turn_k / spd, -jeep_turn_max, jeep_turn_max);
+    car_yaw -= (speed < 0.0f ? -rate : rate) * dt;
+}
+
+void VehicleController::place_wheels() {
+    // FL, FR, RL, RR: (-40, +70), (40, 70), (-40, -70), (40, -70) across and
+    // ahead; each wheel keeps its own height.
+    static constexpr std::array<float, wheel_count> across = {-1.0f, 1.0f,
+                                                              -1.0f, 1.0f};
+    static constexpr std::array<float, wheel_count> along = {1.0f, 1.0f, -1.0f,
+                                                             -1.0f};
+    const retroeng::Vec3 ahead{-std::sin(car_yaw), 0.0f, -std::cos(car_yaw)};
+    const retroeng::Vec3 right{std::cos(car_yaw), 0.0f, -std::sin(car_yaw)};
+    for (int i = 0; i < wheel_count; ++i) {
+        const retroeng::Vec3 at = body_.position +
+                                  right * (across[i] * jeep_track) +
+                                  ahead * (along[i] * jeep_base);
+        wheels_[i].at.x = at.x;
+        wheels_[i].at.z = at.z;
+    }
+}
+
+void VehicleController::fall_wheels(float dt) {
+    for (Wheel& w : wheels_) {
+        w.vy -= jeep_gravity * dt;
+        w.at.y += w.vy * dt;
+    }
+}
+
+void VehicleController::ground_wheels() {
+    front_down_ = rear_down_ = 0;
+    floor_owner_ = -1;
+    for (int i = 0; i < wheel_count; ++i) {
+        Wheel& w = wheels_[i];
+        if (w.vy > 0.0f) {
+            continue;  // a rising wheel lands only once it falls again
         }
-        speed = -speed;
-        wheel_ = 0.0f;
+
+        const std::optional<Ground> ground = ground_at(w.at);
+        if (!ground || w.at.y > ground->y) {
+            continue;
+        }
+
+        w.at.y = ground->y;
+        w.vy = -w.vy * jeep_wheel_bounce;
+        if (floor_owner_ < 0) {
+            floor_owner_ = ground->owner;
+        }
+        (i < 2 ? front_down_ : rear_down_) += 1;
     }
 
-    // The cab tilts with the ground: pitch along the heading, roll across it.
-    // A positive roll lifts the right side, so a floor falling to the right
-    // (n.right > 0) rolls negative. DOS (0x136045) takes it from the wheels'
-    // heights touching or not: hopping down a slope the nose follows the
-    // ground below; in a real flight the tilt holds.
-    const std::optional<retroeng::Vec3> ground =
-        on_floor_ ? std::optional<retroeng::Vec3>(body_.floor_normal())
-                  : ground_below();
-    if (ground) {
-        const retroeng::Vec3 n = *ground;
-        const retroeng::Vec3 right{std::cos(car_yaw), 0.0f, -std::sin(car_yaw)};
-        const float want_pitch =
-            std::asin(std::clamp(retroeng::dot(n, -ahead), -1.0f, 1.0f)) *
-            0.85f;
-        const float want_roll =
-            -std::asin(std::clamp(retroeng::dot(n, right), -1.0f, 1.0f)) *
-            0.7f;
+    on_floor_ = front_down_ + rear_down_ > 0;
+}
+
+void VehicleController::settle_body() {
+    const Wheel& fl = wheels_[0];
+    const Wheel& fr = wheels_[1];
+    const Wheel& rl = wheels_[2];
+    const Wheel& rr = wheels_[3];
+
+    // The higher diagonal carries the car; its side's pair gives the pitch,
+    // the front pair the roll.
+    const float a = (fl.at.y + rr.at.y) / 2.0f;
+    const float b = (fr.at.y + rl.at.y) / 2.0f;
+    const bool left = a > b;
+    body_.position.y = left ? a : b;
+    const retroeng::Vec3 ahead =
+        (left ? fl.at - rl.at : fr.at - rr.at).normalized();
+    const retroeng::Vec3 right = (fr.at - fl.at).normalized();
+    pose_.ahead = ahead;
+    pose_.right = right;
+    pose_.up = retroeng::cross(right, ahead).normalized();
+    pose_.pitch = std::asin(std::clamp(ahead.y, -1.0f, 1.0f));
+    // 0x138a98: the roll out of the frame, the front pair over cos(pitch).
+    const float cos_pitch = std::max(std::cos(pose_.pitch), 1e-4f);
+    pose_.roll = std::asin(std::clamp(right.y / cos_pitch, -1.0f, 1.0f));
+}
+
+void VehicleController::seat_wheels() {
+    for (Wheel& w : wheels_) {
+        w.at = body_.position;
+        w.vy = 0.0f;
+    }
+
+    place_wheels();
+    ground_wheels();
+    settle_body();
+    last_pos_ = body_.position;
+}
+
+std::optional<VehicleController::Ground> VehicleController::ground_at(
+    const retroeng::Vec3& at) const {
+    const float top = at.y + jeep_terrain_reach;
+    const float bottom = at.y - jeep_probe_under;
+    std::vector<retroeng::physics::Triangle> triangles;
+    world_->gather(retroeng::physics::Box{
+                       retroeng::Vec3{at.x - 0.5f, bottom - 1.0f, at.z - 0.5f},
+                       retroeng::Vec3{at.x + 0.5f, top + 1.0f, at.z + 0.5f}},
+                   triangles);
+
+    // The terrain counts at any height, a mesh top from 10 under the wheel
+    // to 60 over it; the higher wins (0x138d00).
+    const retroeng::Vec3 from{at.x, top + 1.0f, at.z};
+    const retroeng::Vec3 down{0.0f, -1.0f, 0.0f};
+    std::optional<Ground> best;
+    for (const retroeng::physics::Triangle& triangle : triangles) {
+        float distance = 0.0f;
+        if (!retroeng::physics::intersect::ray(from, down, triangle,
+                                               distance)) {
+            continue;
+        }
+
+        const float y = from.y - distance;
+        const bool terrain = triangle.owner < 0;
+        if (!terrain && (y < bottom || y > at.y + jeep_step)) {
+            continue;
+        }
+        if (!best || y > best->y) {
+            best = Ground{y, triangle.owner};
+        }
+    }
+
+    return best;
+}
+
+bool VehicleController::hull_blocked() const {
+    std::vector<retroeng::physics::Triangle> triangles;
+    const float r = jeep_hull_radius;
+    for (const float ahead : jeep_hull_ahead) {
+        const retroeng::Vec3 centre = body_.position +
+                                      pose_.right * jeep_hull_right +
+                                      pose_.up * jeep_hull_up +
+                                      pose_.ahead * ahead;
+        const retroeng::Vec3 reach{r, r, r};
+        triangles.clear();
+        world_->gather(retroeng::physics::Box{centre - reach, centre + reach},
+                       triangles);
+        for (const retroeng::physics::Triangle& t : triangles) {
+            if (t.owner < 0) {
+                continue;  // the terrain is the wheels' alone
+            }
+
+            const retroeng::Vec3 p =
+                retroeng::physics::intersect::closest_point(centre, t.a, t.b,
+                                                            t.c);
+            if (retroeng::distance_squared(p, centre) < r * r) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void VehicleController::aim_view(float dt) {
+    // ORIGINAL: the wheels' angles whole (0x1361e1); ENHANCED eases toward a
+    // part of them.
+    if (tilt == JeepTilt::Dos) {
+        tilt_pitch_ = pose_.pitch;
+        tilt_roll_ = pose_.roll;
+    } else {
         const float k = std::clamp(dt * jeep_tilt_rate, 0.0f, 1.0f);
-        tilt_pitch_ = lerp_f(tilt_pitch_, want_pitch, k);
-        tilt_roll_ = lerp_f(tilt_roll_, want_roll, k);
+        tilt_pitch_ = lerp_f(tilt_pitch_, pose_.pitch * jeep_soft_pitch, k);
+        tilt_roll_ = lerp_f(tilt_roll_, pose_.roll * jeep_soft_roll, k);
     }
 
     // The camera is the turret: the aim turns it, the cab tilts it with the
@@ -280,20 +474,10 @@ void VehicleController::drive(float dt, float fwd_in, float str_in) {
                     dos_pitch_unit;
 }
 
-std::optional<retroeng::Vec3> VehicleController::ground_below() const {
-    retroeng::physics::Hit ground;
-    if (!world_->ground_probe(sphere_, body_.position, jeep_wheel_reach,
-                              ground) ||
-        ground.normal.y < jeep_floor_min_y) {
-        return std::nullopt;
-    }
-    return ground.normal;
-}
-
-bool VehicleController::ram_after_move(const retroeng::Vec3& pre_pos,
-                                       float pre_yaw, float dt) {
+RamOutcome VehicleController::ram_after_move(const retroeng::Vec3& pre_pos,
+                                             float pre_yaw, float dt) {
     if (ram == nullptr) {
-        return false;
+        return RamOutcome::None;
     }
 
     const RamOutcome outcome =
@@ -304,7 +488,7 @@ bool VehicleController::ram_after_move(const retroeng::Vec3& pre_pos,
                 sound(sound_crash);
             }
             speed *= Ramming::drive_on_factor;
-            return false;
+            return outcome;
         case RamOutcome::Bounced:
         case RamOutcome::Stopped:
             if (outcome == RamOutcome::Bounced && sound) {
@@ -323,9 +507,9 @@ bool VehicleController::ram_after_move(const retroeng::Vec3& pre_pos,
 
             body_.velocity.x = 0.0f;
             body_.velocity.z = 0.0f;
-            return true;
+            return outcome;
         default:
-            return false;
+            return outcome;
     }
 }
 
@@ -361,9 +545,35 @@ void VehicleController::hover(float dt, float fwd_in, float str_in, float vert,
     body_.velocity = v;
     body_.position += world_->depenetrate(sphere_, body_.position, skin);
     const retroeng::Vec3 was = body_.position;
-    move_and_slide(dt, false, std::nullopt);
+    move_and_slide(dt);
     clamp_to_ceiling(was);
-    roll_ = 0.0f;
+}
+
+void VehicleController::turn_hk(float dt, float turn, float tilt,
+                                retroeng::Vec2 mouse) {
+    // A mouse move this tick sets the target (pixels a DOS frame x 16
+    // 2048ths a second), else the keys do.
+    const float per_pixel =
+        hk_mouse_rate * player::PlayerController::mouse_radians / (dt * dos_fps);
+    const float want_yaw =
+        mouse.x != 0.0f ? -mouse.x * per_pixel : turn * hk_turn_rate;
+    const float want_pitch =
+        mouse.y != 0.0f ? -mouse.y * per_pixel : tilt * hk_turn_rate;
+    const float slew = hk_rate_slew * dt;
+    yaw_rate_ = std::clamp(move_toward(yaw_rate_, want_yaw, slew),
+                           -hk_turn_rate, hk_turn_rate);
+    pitch_rate_ = std::clamp(move_toward(pitch_rate_, want_pitch, slew),
+                             -hk_turn_rate, hk_turn_rate);
+    body_.yaw += yaw_rate_ * dt;
+    body_.pitch = std::clamp(body_.pitch + pitch_rate_ * dt, -hk_pitch_max,
+                             hk_pitch_max);
+
+    // The bank into the turn.
+    float bank = yaw_rate_ * hk_bank_share;
+    if (std::fabs(bank) < hk_bank_min) {
+        bank = 0.0f;
+    }
+    roll_ = move_toward(roll_, bank, hk_bank_slew * dt);
 }
 
 void VehicleController::clamp_to_ceiling(const retroeng::Vec3& was) {
@@ -389,26 +599,9 @@ void VehicleController::clamp_to_ceiling(const retroeng::Vec3& was) {
 
 // ------------------------------------------------------------------ the move
 
-namespace {
-
-/// The rest of a move onto a floor: its x/z kept, lifted onto the plane. DOS
-/// (0x135dec) moves the car by its speed in x/z alone and the wheels land on
-/// the ground there (0x135f71), so a slope costs no ground speed (a slide
-/// along it would lose cos^2 of it).
-retroeng::Vec3 climb(const retroeng::Vec3& remaining, const retroeng::Vec3& n) {
-    const retroeng::Vec3 flat{remaining.x, 0.0f, remaining.z};
-    return flat + retroeng::Vec3::unit_y() * (-retroeng::dot(flat, n) / n.y);
-}
-
-}  // namespace
-
-void VehicleController::move_and_slide(float dt, bool on_floor_before,
-                                       std::optional<float> floor_min_y) {
+void VehicleController::move_and_slide(float dt) {
     retroeng::Vec3 motion = body_.velocity * dt;
     retroeng::Vec3 velocity = body_.velocity;
-    bool on_floor = false;
-    retroeng::Vec3 floor_normal = retroeng::Vec3::unit_y();
-    int floor_owner = -1;
     on_wall_ = false;
     retroeng::Vec3 first_plane;
     for (int i = 0; i < slide_iterations; ++i) {
@@ -427,18 +620,12 @@ void VehicleController::move_and_slide(float dt, bool on_floor_before,
         const float travel = std::max(hit.time * len - skin, 0.0f);
         body_.position += dir * travel;
         const retroeng::Vec3 n = hit.normal;
-        const bool floor = floor_min_y && n.y >= *floor_min_y;
-        if (floor) {
-            on_floor = true;
-            floor_normal = n;
-            floor_owner = hit.owner;
-        } else if (n.y > -0.1f) {
+        if (n.y > -0.1f) {
             on_wall_ = true;
         }
 
         const retroeng::Vec3 remaining = motion - dir * travel;
-        retroeng::Vec3 slid = floor ? climb(remaining, n)
-                                    : remaining - n * retroeng::dot(remaining, n);
+        retroeng::Vec3 slid = remaining - n * retroeng::dot(remaining, n);
         if (i > 0 && retroeng::dot(slid, first_plane) < 0.0f) {
             const retroeng::Vec3 crease = retroeng::cross(first_plane, n);
             slid = crease.length_squared() > 1e-8f
@@ -456,29 +643,9 @@ void VehicleController::move_and_slide(float dt, bool on_floor_before,
         motion = slid;
     }
 
-    // DOS 0x135f71: a wheel never snaps down, it lands when gravity brings
-    // it to the ground: the car keeps the floor only within a DOS frame's
-    // fall, so it flies off an edge or a steep drop.
-    const float fall = skin + jeep_gravity / (dos_fps * dos_fps);
-    if (floor_min_y && !on_floor && on_floor_before && velocity.y <= 0.0f) {
-        retroeng::physics::Hit ground;
-        if (world_->ground_probe(sphere_, body_.position, fall, ground) &&
-            ground.normal.y >= *floor_min_y) {
-            body_.position -=
-                retroeng::Vec3{0.0f, std::max(ground.time - skin, 0.0f), 0.0f};
-            on_floor = true;
-            floor_normal = ground.normal;
-            floor_owner = ground.owner;
-        }
-    }
-
-    if (on_floor && velocity.y < 0.0f) {
-        velocity.y = 0.0f;
-    }
-
-    on_floor_ = on_floor;
+    on_floor_ = false;
     body_.velocity = velocity;
-    body_.set_contact(on_floor, floor_owner, floor_normal);
+    body_.set_contact(false, -1, retroeng::Vec3::unit_y());
 }
 
 // ------------------------------------------------------------------ the view
@@ -518,7 +685,7 @@ retroeng::Mat4 VehicleController::cockpit_world(float alpha,
 
     const retroeng::Vec2 turn = aim(alpha, look);
     return retroeng::Mat4::create_translation(cockpit_offset(mode_)) *
-           yaw_pitch_roll(turn.x, turn.y, 0.0f) *
+           yaw_pitch_roll(turn.x, turn.y, lerp_f(prev_roll_, roll_, alpha)) *
            retroeng::Mat4::create_translation(pos +
                                               retroeng::Vec3{0.0f, eye, 0.0f});
 }
@@ -550,6 +717,11 @@ retroeng::Vec2 VehicleController::aim(float alpha, retroeng::Vec2 look) const {
                       mouse_yaw_ * (1.0f - alpha);
     const float pitch = lerp_f(prev_view_pitch_, body_.pitch, alpha) +
                         mouse_pitch_ * (1.0f - alpha);
+    // The HK's mouse only asks for a turn rate: nothing to late-latch.
+    if (mode_ == missions::VehicleMode::Hk) {
+        return retroeng::Vec2{yaw, pitch};
+    }
+
     const float mouse = player::PlayerController::mouse_radians;
     return retroeng::Vec2{yaw - look.x * mouse, pitch + tilt_by(look.y * mouse)};
 }

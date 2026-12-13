@@ -1,5 +1,6 @@
 #include "gameplay/campaign/soldier_hazards.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "formats/map_file.h"
@@ -16,6 +17,10 @@
 namespace skynet::campaign {
 
 namespace {
+
+/// IMPROVED: a robot this close to his body claws him (units). A flencer
+/// stopped over him (dw6, 35 off his eye) keeps its legs 8-9 clear (#95).
+constexpr float claw_reach = 16.0f;
 
 /// DOS's frames (35 a second) that end within the tick at `clock`: 0 or 1.
 float dos_frames(float clock, float dt) {
@@ -75,7 +80,7 @@ void SoldierHazards::water(MapState* state, Play play, float clock, float dt) {
     }
 
     if (frame.damage > 0.0f) {
-        soldier_.hurt(frame.damage, true);
+        soldier_.drown(frame.damage);
     }
 }
 
@@ -120,16 +125,23 @@ void SoldierHazards::free_from_robots() {
                                                  world_.player_world());
 }
 
-void SoldierHazards::robot_contact(float clock, float dt) {
+void SoldierHazards::robot_contact(float clock, float dt,
+                                   enemies::RobotAi ai) {
     // Each probe of the move that meets a robot charges its contact word, 4, a
     // DOS frame through the armour, unscaled (0x12b7f1 -> 0x122d2f). A robot
-    // that drove into him counts: his next probe starts inside it.
+    // that drove into him counts: his next probe starts inside it. IMPROVED
+    // counts one within claw reach as met: DOS's hover stops just clear of
+    // him and never hurts him there (#95).
     if (player_.noclip || player_.mover != nullptr) {
         return;
     }
 
+    enemies::RobotColliders& block = world_.robot_block();
+    const bool clawed = ai == enemies::RobotAi::Improved &&
+                        block.reaches(player_.body(), player_.position,
+                                      claw_reach);
     const int hits = player_.hits(enemies::RobotColliders::owner) +
-                     (world_.robot_block().touched() ? 1 : 0);
+                     (block.touched() || clawed ? 1 : 0);
     if (hits > 0) {
         soldier_.hurt(dos_frames(clock, dt) * static_cast<float>(hits) *
                       static_cast<float>(enemies::RobotColliders::contact_points));
@@ -166,6 +178,29 @@ void SoldierHazards::fall() {
         soldier_.hurt(player_.fall_damage);
         player_.fall_damage = 0.0f;
     }
+}
+
+void SoldierHazards::heartbeat(Play play, float clock) {
+    if (play != Play::running || !soldier_.alive()) {
+        return;
+    }
+
+    const int sound = heartbeat_sound(soldier_.health);
+    if (sound >= 0) {
+        sounds_.once(sound, clock);
+    }
+}
+
+int SoldierHazards::heartbeat_sound(float health) {
+    // DOS: lost x 1024 / max, whole 1024ths (idiv).
+    const float lost = std::clamp(Soldier::max_health - health, 0.0f,
+                                  Soldier::max_health);
+    const int share = static_cast<int>(lost * whole_bar / Soldier::max_health);
+    if (share >= fast_from) {
+        return heart_fast;
+    }
+
+    return share >= slow_from ? heart_slow : -1;
 }
 
 }  // namespace skynet::campaign

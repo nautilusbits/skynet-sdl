@@ -2,7 +2,7 @@
 
 // Port of SkyNet.Game/Behaviour/LevelBehaviour.cs: the entity logic of one
 // level: every MAP record's live state, act and link bytes, the action chains
-// walked as DOS ObjFlipLink walks them, and the handlers of the 0x59b00
+// walked as DOS ObjFlipLink walks them, and the handlers of the 0x59e00
 // table: movers, gates and proximity triggers, walk-on pads, exits, lights,
 // destructibles, demolition, messages and the objective counter. Ported from
 // the Godot port (trigger_runtime.gd, behaviour.gd and the node scripts of
@@ -55,7 +55,7 @@ struct PlayerProbe {
     /// The use key went down this tick.
     bool use_pressed = false;
     /// The record the crosshair ray hit within ActRules::use_ray when the key
-    /// went down, -1 none.
+    /// went down, -1 none: a network client's use intent (DOS aims at none).
     int aimed_owner = -1;
 };
 
@@ -368,8 +368,7 @@ public:
     /// carried the player this tick (add it to the position).
     retroeng::Vec3 tick(float dt, const PlayerProbe& player);
 
-    /// Activates a trigger by the key (trigger.gd prox_use). A wall button is
-    /// reached by the crosshair and needs no distance; any other measured
+    /// Activates a trigger by the key (trigger.gd prox_use): a measured
     /// trigger needs the eye inside it.
     bool prox_use(int off, const retroeng::Vec3& eye, bool aimed = false);
 
@@ -454,10 +453,8 @@ private:
     /// intent; no sweep, no chain, no exit.
     retroeng::Vec3 client_tick(float dt, const PlayerProbe& player);
     void note_hitter(int off);
-    void use(const PlayerProbe& player);
     /// A prop with state bit 1 answers the key (Behaviour.on_player_activate).
     bool activate_prop(int off);
-    void use_nearby(const retroeng::Vec3& eye);
     void prox_tick(const retroeng::Vec3& eye);
     void prox_watch(int off, const retroeng::Vec3& eye);
     /// The first 0xEF gate in reach of the eye whose chain ends in a doorway.
@@ -481,7 +478,7 @@ private:
 
     // exits
     bool within(int off, const retroeng::Vec3& feet) const;
-    void exit_tick(const retroeng::Vec3& feet, bool use);
+    void exit_tick(const retroeng::Vec3& feet);
     bool fire_exit(int off);
 
     // ObjFlipLink and cues

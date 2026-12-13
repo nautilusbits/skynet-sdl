@@ -36,8 +36,11 @@ void put_u16(std::vector<std::uint8_t>& bytes, std::uint16_t value) {
     bytes.push_back(static_cast<std::uint8_t>(value >> 8));
 }
 
-/// A font with an 'A' (3 wide), a '!' and an empty 'a' slot, as the FNT
-/// tests build it.
+/// CP866 'П': a letter of a localized FNT, past ASCII.
+constexpr int cp866_pe = 0x8F;
+
+/// A font with an 'A' (3 wide), a '!', a CP866 'П' (2 wide) and an empty 'a'
+/// slot, as the FNT tests build it.
 std::vector<std::uint8_t> font(int line_height = 3) {
     std::vector<std::uint8_t> bytes;
     put_u16(bytes, 4);
@@ -48,7 +51,10 @@ std::vector<std::uint8_t> font(int line_height = 3) {
         const int codepoint = FntFont::first_codepoint + i;
         put_u16(bytes, static_cast<std::uint16_t>(data + i * 32));
         put_u16(bytes, static_cast<std::uint16_t>(
-                           codepoint == 'A' ? 3 : codepoint == '!' ? 1 : 0));
+                           codepoint == 'A'        ? 3
+                           : codepoint == cp866_pe ? 2
+                           : codepoint == '!'      ? 1
+                                                   : 0));
     }
 
     for (int i = 0; i < FntFont::glyph_count; ++i) {
@@ -64,6 +70,11 @@ std::vector<std::uint8_t> font(int line_height = 3) {
             rows[0] = 0x8000;
             rows[1] = 0;
             rows[2] = 0x8000;
+            count = 3;
+        } else if (codepoint == cp866_pe) {
+            rows[0] = 0b11 << 14;
+            rows[1] = 0b11 << 14;
+            rows[2] = 0b11 << 14;
             count = 3;
         }
         for (int r = 0; r < 16; ++r) {
@@ -451,6 +462,26 @@ void test_hud_font() {
     CHECK_EQ(4, built.advance('a'));
     CHECK_EQ(2, built.advance('!'));
     CHECK_EQ(4, built.advance(' '));
+
+    // DOS text is one byte a glyph; the engine decodes UTF-8. A localized
+    // font's letters (CP866 'П' = 0x8F) reach it as U+0080..U+00FF.
+    CHECK_EQ(std::string("AB !"), dos_utf8("AB !"));
+    CHECK_EQ(std::string("\xC2\x8F\xC3\xBF"), dos_utf8("\x8F\xFF"));
+    CHECK_EQ(3, built.advance(cp866_pe));
+    CHECK_EQ(3 + 2, built.measure(dos_utf8("\x8F!")));
+
+    // The radio box wraps by DOS bytes: a letter past 0x7F advances its own
+    // glyph, not a space (#106), so "П!П" wraps inside 3 + 2 + 3 px.
+    CHECK_EQ(3, dos_advance(built, '\x8F'));
+    const Advance by_byte = [&built](char c) { return dos_advance(built, c); };
+    CHECK_EQ(std::string("\x8F!\r\n\x8F"), wrap("\x8F!\x8F", by_byte, 6));
+
+    // The origin decides, never the bytes: a mod name "Мод" read from UTF-8
+    // stays; a CP866 "сам" from DOS data converts though it is valid UTF-8.
+    const std::string mod_name = "\xD0\x9C\xD0\xBE\xD0\xB4";
+    CHECK_EQ(mod_name, font_text(mod_name, TextOrigin::utf8));
+    CHECK_EQ(std::string("\xC3\xA1\xC2\xA0\xC2\xAC"),
+             font_text("\xE1\xA0\xAC", TextOrigin::dos));
 }
 
 void test_end_banner_and_dos_statics() {

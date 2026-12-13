@@ -32,6 +32,7 @@ add_library(skynet_render STATIC
     enhanced/look_lighting.cpp
     enhanced/reflection_files.cpp
     enhanced/reflection_placement.cpp
+    enhanced/seam_weld.cpp
     enhanced/shot_lights.cpp
     enhanced/starry_sky.cpp
     enhanced/sunset_sky.cpp

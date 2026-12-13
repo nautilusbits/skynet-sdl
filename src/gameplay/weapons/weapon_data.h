@@ -28,8 +28,9 @@ struct AmmoRecord {
     /// +0x28 bit 2: the shot takes the lock and steers to it (0x126656,
     /// 0x12311f -> 0x123fdc).
     static constexpr int flag_steered = 0x04;
-    /// The ammo lifetimes count about 35 ticks a second (120 = 3.4 s lobbed
-    /// bodies; a bolt ends by Projectile::flight_range).
+    /// The ammo lifetimes count about 35 ticks a second. No shot uses one as
+    /// a fuse: DOS reads +0x18 only as the explosion's light (0x1234b1), and
+    /// every shot ends by Projectile::flight_range.
     static constexpr float ticks_per_second = 35.0f;
 
     AmmoRecord() = default;
@@ -104,6 +105,9 @@ struct WeaponRecord {
     int dry_sound = -1;
     int flags = 0;
     int view_x = 0;
+    /// +0x20: the view's kick along the shot on firing (negative: back;
+    /// rocket -30), 0x12621e.
+    int recoil = 0;
 
     bool aimed() const { return (flags & flag_aimed) != 0; }
     /// Seconds between shots: DOS arms 0x10000 / rate (16.16 s, 0x1261b1),

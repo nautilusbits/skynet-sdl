@@ -31,6 +31,7 @@
 #include "retroeng/render/handles.h"
 #include "formats/palette.h"
 #include "formats/texture_stack.h"
+#include "editor/thumb_cache.h"
 
 namespace retroeng::render {
 class Renderer;
@@ -101,6 +102,10 @@ public:
     /// The music player a song's preview goes to; null: no preview.
     MusicViewer* music_view = nullptr;
 
+    /// The most thumbnails made in one frame; the rest draw the panel's
+    /// placeholder and are made in the next frames.
+    static constexpr int thumbs_per_frame = 4;
+
     // ---- AssetSource ----
     std::vector<std::string> kinds() const override;
     std::vector<retroeng::editor::AssetEntry> enumerate(
@@ -142,6 +147,10 @@ private:
         int ms_per_frame = 0;
     };
 
+    /// The most thumbnails kept past those drawn this frame (GPU textures at
+    /// their record's size, model triangles).
+    static constexpr int thumbnail_cap = 256;
+
     /// A kept thumbnail: a texture or a mesh.
     struct Thumbnail {
         retroeng::render::TextureHandle image;
@@ -149,8 +158,6 @@ private:
         int height = 0;
         int frames = 0;
         std::unique_ptr<retroeng::editor::MeshPreview> mesh;
-        /// When it was last drawn (thumb_clock_): the least recent goes first.
-        std::uint64_t used = 0;
     };
 
     /// The bank and record an entry id ("301/012") names.
@@ -203,8 +210,9 @@ private:
     /// What the preview of entry draws, made once when it is selected.
     void prepare(const retroeng::editor::AssetEntry& entry);
     void forget_preview();
-    /// The entry's thumbnail, made and kept when it is not yet.
-    Thumbnail& thumb(const retroeng::editor::AssetEntry& entry);
+    /// The entry's thumbnail, made and kept when it is not yet; null when
+    /// this frame made thumbs_per_frame already.
+    Thumbnail* thumb(const retroeng::editor::AssetEntry& entry);
     /// A thumbnail kept; past the cap the least recently drawn is retired.
     void keep(const std::string& key, Thumbnail thumbnail);
     Thumbnail make_thumbnail(const retroeng::editor::AssetEntry& entry);
@@ -248,9 +256,10 @@ private:
 
     // The list's thumbnails by entry key; the ones let go, freed next frame
     // (this frame's draws may still name their textures).
-    std::map<std::string, Thumbnail> thumbs_;
-    std::uint64_t thumb_clock_ = 0;
-    std::vector<Thumbnail> retired_;
+    ThumbCache<Thumbnail> thumbs_{thumbnail_cap};
+    // How many thumbnails ImGui frame thumb_frame_ made.
+    int thumb_frame_ = -1;
+    int thumbs_made_ = 0;
 };
 
 }  // namespace skynet::editor

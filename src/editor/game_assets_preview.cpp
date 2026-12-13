@@ -41,9 +41,6 @@ using retroeng::render::TextureHandle;
 constexpr const char* model_extension = ".3D";
 constexpr int wave_columns = 512;
 
-/// The most thumbnails kept (GPU textures, model triangles); the least recently
-/// drawn go first.
-constexpr int thumbnail_cap = 256;
 constexpr float thumbnail_yaw = 0.6f;
 
 /// The viewer's texture is blown up to about this many pixels across, at most
@@ -80,52 +77,51 @@ bool GameAssets::draw_thumbnail(const AssetEntry& entry,
         return false;
     }
 
-    Thumbnail& thumbnail = thumb(entry);
-    if (thumbnail.mesh) {
-        thumbnail.mesh->draw_still(size, thumbnail_yaw);
-        return true;
-    }
-    if (thumbnail.image.is_none()) {
+    Thumbnail* thumbnail = thumb(entry);
+    if (thumbnail == nullptr) {
         return false;
     }
-    retroeng::editor::AssetPreview::image(thumbnail.image, thumbnail.width,
-                                          thumbnail.height * thumbnail.frames,
-                                          size, thumbnail.frames);
+    if (thumbnail->mesh) {
+        thumbnail->mesh->draw_still(size, thumbnail_yaw);
+        return true;
+    }
+    if (thumbnail->image.is_none()) {
+        return false;
+    }
+    retroeng::editor::AssetPreview::image(thumbnail->image, thumbnail->width,
+                                          thumbnail->height * thumbnail->frames,
+                                          size, thumbnail->frames);
     return true;
 }
 
-GameAssets::Thumbnail& GameAssets::thumb(const AssetEntry& entry) {
-    auto found = thumbs_.find(entry.key());
-    if (found == thumbs_.end()) {
-        keep(entry.key(), make_thumbnail(entry));
-        found = thumbs_.find(entry.key());
+// At most thumbs_per_frame made a frame: a list opened on large tiles asks
+// for dozens at once, and each model load or GPU upload (the renderer waits
+// for the GPU every few textures) adds to that one frame.
+GameAssets::Thumbnail* GameAssets::thumb(const AssetEntry& entry) {
+    if (Thumbnail* kept = thumbs_.find(entry.key())) {
+        return kept;
     }
-    found->second.used = ++thumb_clock_;
-    return found->second;
-}
 
-// Past the cap the least recently drawn goes: the rows in view were drawn last,
-// so a scroll back finds them kept. Retired, not freed: this frame may draw it.
-void GameAssets::keep(const std::string& key, Thumbnail thumbnail) {
-    thumbnail.used = ++thumb_clock_;
-    thumbs_[key] = std::move(thumbnail);
-    while (static_cast<int>(thumbs_.size()) > thumbnail_cap) {
-        auto oldest = std::min_element(thumbs_.begin(), thumbs_.end(),
-                                       [](const auto& a, const auto& b) {
-                                           return a.second.used < b.second.used;
-                                       });
-        retired_.push_back(std::move(oldest->second));
-        thumbs_.erase(oldest);
+    const int frame = ImGui::GetFrameCount();
+    if (frame != thumb_frame_) {
+        thumb_frame_ = frame;
+        thumbs_made_ = 0;
     }
+    if (thumbs_made_ >= thumbs_per_frame) {
+        return nullptr;
+    }
+
+    ++thumbs_made_;
+    return &thumbs_.keep(entry.key(), make_thumbnail(entry));
 }
 
 void GameAssets::free_retired() {
-    for (Thumbnail& gone : retired_) {
+    thumbs_.begin_frame();
+    for (Thumbnail& gone : thumbs_.take_retired()) {
         if (!gone.image.is_none() && renderer_ != nullptr) {
             renderer_->destroy(gone.image);
         }
     }
-    retired_.clear();
 }
 
 GameAssets::Thumbnail GameAssets::make_thumbnail(const AssetEntry& entry) {
@@ -304,12 +300,6 @@ void GameAssets::prepare(const AssetEntry& entry) {
 
 void GameAssets::forget() {
     forget_preview();
-    for (auto& [key, thumbnail] : thumbs_) {
-        (void)key;
-        if (!thumbnail.image.is_none() && renderer_ != nullptr) {
-            renderer_->destroy(thumbnail.image);
-        }
-    }
     thumbs_.clear();
     free_retired();
 }

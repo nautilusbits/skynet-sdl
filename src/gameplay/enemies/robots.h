@@ -89,6 +89,7 @@ public:
                      const retroeng::Vec3& at) override;
     void shoot(Enemy& robot, int ammo_type, const retroeng::Vec3& muzzle,
                const retroeng::Vec3& dir, float speed) override;
+    void bomb(Enemy& robot, int ammo_type, const retroeng::Vec3& at) override;
     void raise_death_act(int act, int marker, Enemy& robot) override;
     void destroyed(Enemy& robot, bool trap) override;
     /// A DOS frame began this tick: robots roll their fire once a frame

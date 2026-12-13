@@ -514,27 +514,32 @@ std::optional<BitmapFont>& MenuPainter::font(std::string_view name) {
 }
 
 int MenuPainter::text(std::string_view font_name, std::string_view line,
-                      float x, float y, const Vec4& colour, TextAlign align) {
+                      float x, float y, const Vec4& colour, TextAlign align,
+                      hud::TextOrigin origin) {
     std::optional<BitmapFont>& f = font(font_name);
     if (!f) {
         return 0;
     }
 
+    // DOS text, one byte a glyph: a localized font's letters lie past 0x7F.
+    const std::string utf8 = hud::font_text(line, origin);
     const MenuFrame used = frame();
-    retroeng::render::text_batcher::draw(renderer_, *f, line,
+    retroeng::render::text_batcher::draw(renderer_, *f, utf8,
                                          used.canvas_point(x, y),
                                          used.pixel(), colour, align);
-    return f->measure(line);
+    return f->measure(utf8);
 }
 
 void MenuPainter::text_in(std::string_view font_name, std::string line,
-                          const Rect& box, const Vec4& colour) {
+                          const Rect& box, const Vec4& colour,
+                          hud::TextOrigin origin) {
     std::optional<BitmapFont>& f = font(font_name);
     if (!f) {
         return;
     }
 
-    while (line.size() > 1 && f->measure(line) > box.width - 2) {
+    while (line.size() > 1 &&
+           f->measure(hud::font_text(line, origin)) > box.width - 2) {
         line.pop_back();
     }
 
@@ -543,7 +548,7 @@ void MenuPainter::text_in(std::string_view font_name, std::string line,
          static_cast<float>(box.y) +
              std::floor(static_cast<float>(box.height - f->line_height()) /
                         2.0f),
-         colour, TextAlign::centre);
+         colour, TextAlign::centre, origin);
 }
 
 void MenuPainter::toast(std::string_view message) {
@@ -553,7 +558,8 @@ void MenuPainter::toast(std::string_view message) {
     const int w = f ? f->measure(message) : 0;
     const Rect box{(MenuFrame::screen_width - w) / 2 - 4, 184, w + 8, 11};
     fill(box, Vec4{0.0f, 0.0f, 0.0f, 0.8f});
-    text_in(font_name, std::string(message), box, Vec4{1.0f, 0.85f, 0.4f, 1.0f});
+    text_in(font_name, std::string(message), box, Vec4{1.0f, 0.85f, 0.4f, 1.0f},
+            hud::TextOrigin::utf8);
 }
 
 std::optional<std::string>& MenuPainter::brief_text(std::string_view name) {

@@ -301,6 +301,7 @@ void held_trigger_fires_as_dos_test() {
     for (int record = 0; record <= 12; ++record) {
         Inventory inv(table);
         inv.grant(record);
+        inv.select(record);
         const WeaponRecord& w = table.weapons[static_cast<std::size_t>(record)];
         inv.add_ammo(w.pool, 100000);
         int shots = 0;
@@ -381,6 +382,7 @@ void cycle_thrown_skips_empty_test() {
     for (int i = 0; i < 4; ++i) {
         CHECK(inv.cycle_thrown());
         seen.push_back(inv.thrown());
+        inv.tick(Inventory::switch_lock);
     }
     CHECK(seen == (std::vector<int>{14, 18, 19, 15}));
 }
@@ -422,7 +424,10 @@ void bullet_puff_dos_size_test() {
     WeaponSystem weapons(table, world);
     WeaponInput input = fire_input();
     input.select = 1;
-    weapons.tick(input, Shooter{Vec3{}, -half_pi, 0.0f, Vec3{}}, dt);
+    for (int i = 0; i < 8; ++i) {
+        weapons.tick(i == 0 ? input : WeaponInput{},
+                     Shooter{Vec3{}, -half_pi, 0.0f, Vec3{}}, dt);
+    }
 
     int puffs = 0;
     const auto& ammo = table.ammo[static_cast<std::size_t>(table.weapons[1].ammo_type)];
@@ -696,6 +701,237 @@ void hard_cut_on_game_data_test() {
     CHECK(cut == (std::vector<int>{6, 11}));
 }
 
+// ---- Player-side parity (out of the v1.01 audit) ----------------------------
+
+/// A target that logs when it is struck, by the time `clock` reads.
+class Clocked : public Damageable {
+public:
+    Clocked(Vec3 at, const float& clock) : at_(at), clock_(&clock) {}
+
+    Vec3 centre() const override { return at_; }
+    float radius() const override { return 30.0f; }
+    bool alive() const override { return true; }
+    void take_damage(const Damage& damage) override {
+        hits.push_back(damage);
+        times.push_back(*clock_);
+    }
+
+    Vec3 at_;
+    const float* clock_;
+    std::vector<Damage> hits;
+    std::vector<float> times;
+};
+
+std::unique_ptr<WeaponSystem> gun_in_hand(const WeaponTable& table,
+                                          CollisionWorld& world, int record) {
+    auto weapons = std::make_unique<WeaponSystem>(table, world);
+    weapons->damage_to_enemies = 1.0f;
+    weapons->inventory().grant(record);
+    weapons->inventory().add_ammo(
+        table.weapons[static_cast<std::size_t>(record)].pool, 50);
+    weapons->inventory().select(record);
+    weapons->inventory().tick(1.0f);
+    return weapons;
+}
+
+void dry_click_at_weapon_rate_test() {
+    // 0x1261b1 re-arms +0x28 = 0x10000 / rate before the ammo check
+    // (0x1265e1): an empty UZI clicks at its own 8 frames.
+    const WeaponTable table = WeaponTable::shipped();
+    Inventory inv(table);
+    inv.add_ammo(table.weapons[1].pool, -100000);
+    CHECK(inv.try_fire(1) == FireResult::Dry);
+    CHECK(near(table.weapons[1].cooldown(), inv.fire_cooldown(), 1e-4f));
+}
+
+void cooldown_per_weapon_test() {
+    // 0x125b76 counts down +0x28 of the held records only, each record its
+    // own; 0x1259c6 refuses a switch 0x13 ticks of 70 Hz after the last.
+    const WeaponTable table = WeaponTable::shipped();
+    Inventory inv(table);
+    inv.grant(6);
+    inv.add_ammo(table.weapons[6].pool, 5);
+    CHECK(inv.select(6));
+    inv.tick(1.0f);
+    CHECK(inv.try_fire(6) == FireResult::Fired);
+
+    // The UZI fires at once: the rocket's wait is the rocket's.
+    inv.tick(0.3f);
+    CHECK(inv.select(1));
+    CHECK(inv.try_fire(1) == FireResult::Fired);
+
+    // Too soon after that switch; then the rocket's wait stood still while
+    // the UZI was held.
+    inv.tick(0.1f);
+    CHECK(!inv.select(6));
+    inv.tick(2.0f);
+    CHECK(inv.select(6));
+    CHECK(inv.try_fire(6) == FireResult::Cooling);
+}
+
+void lobbed_shell_has_no_fuse_test() {
+    // 0x12311f: a gravity body bursts on contact or fades past 6000; ammo
+    // +0x18 is only the explosion's light (0x1234b1), no fuse.
+    const WeaponTable table = WeaponTable::shipped();
+    CollisionWorld world;
+    auto weapons = gun_in_hand(table, world, 5);
+    int bursts = 0;
+    weapons->reported = [&bursts](const ShotReport& r) {
+        bursts += std::string(r.what) == "burst" ? 1 : 0;
+    };
+    const Shooter up{Vec3{}, 0.0f, 1.4f, Vec3{}};
+    weapons->tick(fire_input(), up, dt);
+    CHECK_EQ(static_cast<std::size_t>(1), weapons->projectiles().size());
+    // Past the old 3.4 s fuse, short of 6000 from the launch.
+    for (int i = 0; i < 216; ++i) {
+        weapons->tick(WeaponInput{}, up, dt);
+    }
+    CHECK_EQ(0, bursts);
+    CHECK_EQ(static_cast<std::size_t>(1), weapons->projectiles().size());
+}
+
+void blast_lags_impact_test() {
+    // 0x12420f queues the explosion at 0; 0x12433a adds 0x180 a second and
+    // blasts at 0x90: 0.375 s after the impact.
+    const WeaponTable table = WeaponTable::shipped();
+    CollisionWorld world;
+    TriangleGrid wall = quad(Vec3{-1000.0f, -1000.0f, -600.0f},
+                             Vec3{1000.0f, -1000.0f, -600.0f},
+                             Vec3{1000.0f, 1000.0f, -600.0f},
+                             Vec3{-1000.0f, 1000.0f, -600.0f});
+    world.add(wall);
+    float clock = 0.0f;
+    Clocked target(Vec3{150.0f, 0.0f, -540.0f}, clock);
+    auto weapons = gun_in_hand(table, world, 6);
+    weapons->targets().add(&target);
+    float impact = -1.0f;
+    weapons->reported = [&](const ShotReport& r) {
+        if (std::string(r.what) == "impact" && impact < 0.0f) {
+            impact = clock;
+        }
+    };
+    weapons->tick(fire_input(), Shooter{}, dt);
+    for (int i = 0; i < 3 * 60; ++i) {
+        clock += dt;
+        weapons->tick(WeaponInput{}, Shooter{}, dt);
+    }
+    CHECK(impact > 0.0f);
+    CHECK_EQ(static_cast<std::size_t>(1), target.times.size());
+    if (!target.times.empty()) {
+        CHECK(near(0.375f, target.times[0] - impact, dt + 1e-3f));
+    }
+}
+
+void satchel_blast_tail_test() {
+    // The satchel's clock starts at -360 << 4 and blasts at 0x90: 15.375 s.
+    const WeaponTable table = WeaponTable::shipped();
+    CollisionWorld world;
+    TriangleGrid floor = quad(Vec3{-1000.0f, -50.0f, -1000.0f},
+                              Vec3{-1000.0f, -50.0f, 1000.0f},
+                              Vec3{1000.0f, -50.0f, 1000.0f},
+                              Vec3{1000.0f, -50.0f, -1000.0f});
+    world.add(floor);
+    WeaponSystem weapons(table, world);
+    float clock = 0.0f;
+    float landed = -1.0f;
+    float burst = -1.0f;
+    weapons.reported = [&](const ShotReport& r) {
+        if (std::string(r.what) == "burst") {
+            burst = clock;
+        }
+    };
+    const Shooter shooter{Vec3{}, -half_pi, 0.0f, Vec3{}};
+    WeaponInput input;
+    input.throw_item = true;
+    input.select_thrown = 19;
+    weapons.tick(input, shooter, dt);
+    Clocked target(Vec3{0.0f, 0.0f, 0.0f}, clock);
+    for (int i = 0; i < 20 * 60; ++i) {
+        clock += dt;
+        weapons.tick(WeaponInput{}, shooter, dt);
+        if (landed < 0.0f && !weapons.projectiles().empty() &&
+            weapons.projectiles()[0].velocity == Vec3::zero()) {
+            landed = clock;
+            target.at_ = weapons.projectiles()[0].position + Vec3{60.0f, 0.0f, 0.0f};
+            weapons.targets().add(&target);
+        }
+    }
+    CHECK(landed > 0.0f);
+    CHECK(near(15.0f, burst - landed, 0.05f));
+    CHECK_EQ(static_cast<std::size_t>(1), target.times.size());
+    if (!target.times.empty()) {
+        CHECK(near(15.375f, target.times[0] - landed, 0.05f));
+    }
+}
+
+void bullets_fly_test() {
+    // 0x1261b1 -> 0x122f64: a bullet is a shot in flight at +0x18 (4500)
+    // that 0x12311f drops past 6000 from its launch.
+    const WeaponTable table = WeaponTable::shipped();
+    CollisionWorld world;
+    float clock = 0.0f;
+    Clocked near_one(Vec3{0.0f, 0.0f, -2250.0f}, clock);
+    auto weapons = gun_in_hand(table, world, 1);
+    weapons->targets().add(&near_one);
+    weapons->tick(fire_input(), Shooter{}, dt);
+    CHECK(near_one.times.empty());
+    for (int i = 0; i < 60; ++i) {
+        clock += dt;
+        weapons->tick(WeaponInput{}, Shooter{}, dt);
+    }
+    CHECK_EQ(static_cast<std::size_t>(1), near_one.times.size());
+    if (!near_one.times.empty()) {
+        CHECK(near(2200.0f / 4500.0f, near_one.times[0], 2.0f * dt));
+    }
+
+    Clocked far_one(Vec3{0.0f, 0.0f, -7000.0f}, clock);
+    auto far_gun = gun_in_hand(table, world, 1);
+    far_gun->targets().add(&far_one);
+    far_gun->tick(fire_input(), Shooter{}, dt);
+    for (int i = 0; i < 3 * 60; ++i) {
+        far_gun->tick(WeaponInput{}, Shooter{}, dt);
+    }
+    CHECK(far_one.times.empty());
+    CHECK(far_gun->projectiles().empty());
+}
+
+void pipe_swing_flies_test() {
+    // Pipe ammo 17: 500 u/s from its muzzle (-10, 10, 30 + 20), gone past
+    // +0x24 (120) from the launch (0x123282).
+    const WeaponTable table = WeaponTable::shipped();
+    CollisionWorld world;
+    float clock = 0.0f;
+    Clocked target(Vec3{0.0f, -10.0f, -110.0f}, clock);
+    auto weapons = gun_in_hand(table, world, 0);
+    weapons->targets().add(&target);
+    weapons->tick(fire_input(), Shooter{}, dt);
+    CHECK(target.times.empty());
+    for (int i = 0; i < 30; ++i) {
+        clock += dt;
+        weapons->tick(WeaponInput{}, Shooter{}, dt);
+    }
+    CHECK_EQ(static_cast<std::size_t>(1), target.times.size());
+    CHECK(weapons->projectiles().empty());
+}
+
+void recoil_kicks_the_view_test() {
+    // 0x12621e: the view direction x weapon +0x20 (rocket -30) into 0x3905b,
+    // which 0x117d1a winds back at 80 u/s.
+    const WeaponTable table = WeaponTable::shipped();
+    CHECK_EQ(-30, table.weapons[6].recoil);
+    CHECK_EQ(-10, table.weapons[4].recoil);
+    CHECK_EQ(0, table.weapons[7].recoil);
+    CollisionWorld world;
+    auto weapons = gun_in_hand(table, world, 6);
+    weapons->tick(fire_input(), Shooter{}, dt);
+    CHECK(near(30.0f - 80.0f * dt, weapons->recoil().z, 1e-3f));
+    for (int i = 0; i < 60; ++i) {
+        weapons->tick(WeaponInput{}, Shooter{}, dt);
+    }
+    CHECK(near(0.0f, weapons->recoil().length(), 1e-4f));
+}
+
+
 }  // namespace
 
 TEST_SUITE("weapons_dos") {
@@ -806,6 +1042,38 @@ TEST_CASE("weapons_dos: edge fill test") {
 
 TEST_CASE("weapons_dos: hard cut on game data test") {
     hard_cut_on_game_data_test();
+}
+
+TEST_CASE("weapons_dos: dry click at weapon rate test") {
+    dry_click_at_weapon_rate_test();
+}
+
+TEST_CASE("weapons_dos: cooldown per weapon test") {
+    cooldown_per_weapon_test();
+}
+
+TEST_CASE("weapons_dos: lobbed shell has no fuse test") {
+    lobbed_shell_has_no_fuse_test();
+}
+
+TEST_CASE("weapons_dos: blast lags impact test") {
+    blast_lags_impact_test();
+}
+
+TEST_CASE("weapons_dos: satchel blast tail test") {
+    satchel_blast_tail_test();
+}
+
+TEST_CASE("weapons_dos: bullets fly test") {
+    bullets_fly_test();
+}
+
+TEST_CASE("weapons_dos: pipe swing flies test") {
+    pipe_swing_flies_test();
+}
+
+TEST_CASE("weapons_dos: recoil kicks the view test") {
+    recoil_kicks_the_view_test();
 }
 
 }  // TEST_SUITE

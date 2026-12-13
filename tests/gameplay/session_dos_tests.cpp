@@ -9,20 +9,25 @@
 #include <cstdint>
 #include <limits>
 #include <cstdlib>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "retroeng/audio/mixer.h"
 #include "retroeng/core/command_registry.h"
 #include "retroeng/core/loop.h"
+#include "retroeng/physics/collision_world.h"
 #include "data/game_tables.h"
 #include "formats/ais_data.h"
 #include "formats/game_data.h"
 #include "formats/palette.h"
 #include "audio/player_sounds.h"
 #include "audio/sound_bank.h"
+#include "audio/sound_event.h"
 #include "gameplay/campaign/campaign_controls.h"
 #include "gameplay/campaign/destruction_table.h"
 #include "gameplay/campaign/game_session.h"
@@ -33,6 +38,7 @@
 #include "gameplay/campaign/save_game.h"
 #include "gameplay/campaign/win_movie_slot.h"
 #include "gameplay/campaign/session_commands.h"
+#include "gameplay/campaign/soldier_hazards.h"
 #include "gameplay/enemies/enemy.h"
 #include "gameplay/enemies/robot_colliders.h"
 #include "gameplay/enemies/robots.h"
@@ -142,6 +148,94 @@ void radiation_points() {
     // At least a point a frame.
     CHECK_EQ(1.0f, Radiation::points(10, 1.0f / 35.0f));
     CHECK_EQ(50.0f, Radiation::points(50, 1.0f));
+}
+
+void drowning_hit_shows_no_flash() {
+    // DOS 0x12eb86 clears the red-flash bit after each drowning hit; the
+    // radiation's silent hit keeps it.
+    retroeng::physics::CollisionWorld world;
+    skynet::player::PlayerController player(world);
+    Soldier soldier(player);
+    int flashes = 0;
+    soldier.survived = [&flashes] { ++flashes; };
+    soldier.drown(10.0f);
+    CHECK(soldier.health < Soldier::max_health);
+    CHECK_EQ(0, flashes);
+    soldier.hurt(10.0f, true);
+    CHECK_EQ(1, flashes);
+}
+
+void heartbeat_below_a_fifth() {
+    // DOS 0x122de1: lost x 1024 / 1000 from 0x338 (824) heart1, from 0x39c
+    // (924) heart2.
+    CHECK_EQ(-1, SoldierHazards::heartbeat_sound(Soldier::max_health));
+    CHECK_EQ(-1, SoldierHazards::heartbeat_sound(196.0f));
+    CHECK_EQ(SoldierHazards::heart_slow, SoldierHazards::heartbeat_sound(195.0f));
+    CHECK_EQ(SoldierHazards::heart_slow, SoldierHazards::heartbeat_sound(98.0f));
+    CHECK_EQ(SoldierHazards::heart_fast, SoldierHazards::heartbeat_sound(97.0f));
+    CHECK_EQ(SoldierHazards::heart_fast, SoldierHazards::heartbeat_sound(1.0f));
+}
+
+void blast_measures_to_the_eye() {
+    // 0x124a40: the soldier's blast distance is from his eye (0x1049b4).
+    retroeng::physics::CollisionWorld world;
+    skynet::player::PlayerController player(world);
+    player.spawn(retroeng::Vec3{10.0f, 0.0f, 20.0f}, 0.0f);
+    Soldier soldier(player);
+    const retroeng::Vec3 eye = player.eye_position();
+    CHECK(retroeng::distance(eye, soldier.blast_origin()) < 1e-4f);
+}
+
+void blast_shoves_the_soldier() {
+    // 0x124b0c: a blast that hurts him adds unit(eye - blast) x points >> 9
+    // to his speed (8.8): half the points in u/s.
+    retroeng::physics::CollisionWorld world;
+    skynet::player::PlayerController player(world);
+    player.spawn(retroeng::Vec3{}, 0.0f);
+    Soldier soldier(player);
+    soldier.take_damage(skynet::Damage{100.0f, skynet::DamageKind::Blast,
+                                       retroeng::Vec3{0.0f, 0.0f, 0.0f},
+                                       false});
+    CHECK(std::abs(player.velocity.y - 50.0f) < 1e-3f);
+    CHECK(std::abs(player.velocity.x) < 1e-3f);
+}
+
+/// A robot's body the shots pass through.
+class RobotStub : public skynet::Damageable {
+public:
+    retroeng::Vec3 centre() const override { return {0.0f, 0.0f, -2000.0f}; }
+    float radius() const override { return 30.0f; }
+    bool alive() const override { return true; }
+    void take_damage(const skynet::Damage&) override {}
+};
+
+void crouch_shrinks_the_shot_body() {
+    // 0x12bffa: a crouching soldier's shot body sinks with his eye (the
+    // spheres at eye - 20 and half that); a shot at 60 over his feet then
+    // passes over him.
+    for (const bool crouched : {false, true}) {
+        retroeng::physics::CollisionWorld world;
+        skynet::player::PlayerController player(world);
+        player.spawn(retroeng::Vec3{}, 0.0f);
+        player.eye = crouched ? skynet::player::PlayerController::crouch_eye
+                              : skynet::player::PlayerController::eye_height;
+        Soldier soldier(player);
+        skynet::weapons::WeaponSystem weapons(
+            skynet::weapons::WeaponTable::shipped(), world);
+        weapons.player = &soldier;
+        weapons.damage_to_player = 1.0f;
+        RobotStub robot;
+        weapons.enemy_fire(robot, weapons.table().ammo[1],
+                           retroeng::Vec3{0.0f, 60.0f, -500.0f},
+                           retroeng::Vec3{0.0f, 0.0f, 1.0f}, 1000.0f);
+        for (int i = 0; i < 60; ++i) {
+            weapons.tick(skynet::weapons::WeaponInput{},
+                         skynet::weapons::Shooter{player.eye_position(), 0.0f,
+                                                  0.0f, retroeng::Vec3{}},
+                         GameSession::dt);
+        }
+        CHECK((soldier.health < Soldier::max_health) == !crouched);
+    }
 }
 
 void mission_grants_table() {
@@ -574,6 +668,40 @@ struct RigListener : SessionListener {
     skynet::vehicles::VehicleRig* rig;
 };
 
+/// The objective handler (v1.01 0x137fd0) types and sounds a text only
+/// past 2 characters (0x12fa3d); an objective with none plays nothing, 0x51
+/// neither.
+void objective_without_text_is_silent(GameData& data) {
+    constexpr int start_map = 210;
+    int empty = -1;
+    for (int i = 0; i < 5 && empty < 0; ++i) {
+        skynet::behaviour::MissionProgress probe =
+            skynet::behaviour::MissionProgress::load(data, start_map);
+        if (probe.left() > 0 && probe.take(i).size() <= 2) {
+            empty = i;
+        }
+    }
+    REQUIRE(empty >= 0);
+
+    retroeng::audio::Mixer mixer;
+    skynet::audio::SoundBank sounds(mixer, [](std::string_view) {
+        return std::optional<std::vector<std::uint8_t>>(
+            std::vector<std::uint8_t>(64));
+    });
+    std::vector<skynet::audio::SoundEvent> trace;
+    sounds.trace = [&trace](const skynet::audio::SoundEvent& e) {
+        trace.push_back(e);
+    };
+    GameSession session(data, &sounds);
+    session.start_at(start_map);
+    REQUIRE(session.behaviour() != nullptr);
+    trace.clear();
+    session.behaviour()->robot_act(0x26 + empty, -1);
+    for (const skynet::audio::SoundEvent& e : trace) {
+        CHECK(e.id != BehaviourBridge::objective_sound);
+    }
+}
+
 void session_tests(GameData& data) {
     // A new game starts in full armour; a survived hit flashes, a kill not.
     {
@@ -867,14 +995,17 @@ void rotor_contact_test(GameData& data) {
     CHECK_EQ(1, e->link->unknown3);
 
     // On the floor under the hub, 150 south of it, walking north into it.
+    // One second: at the DOS rate, a quarter turn a second (0x138544), the
+    // blades let him drop down the shaft soon after; that fall is no
+    // contact.
     const retroeng::Vec3 hub{static_cast<float>(e->x),
                              static_cast<float>(-e->y),
                              static_cast<float>(-e->z)};
     session.player().spawn(hub + retroeng::Vec3{0.0f, -80.0f, 150.0f}, 0.0f);
-    run_keys(session, 2.0f, forward_key());
+    run_keys(session, 1.0f, forward_key());
     const float lost = Soldier::max_health - session.soldier().health;
     CHECK(lost > 0.0f);
-    CHECK(lost <= 2.0f * 35.0f);
+    CHECK(lost <= 35.0f);
 }
 
 /// The issue's case: a flencer hangs in front of the soldier (it stops dw6 =
@@ -967,12 +1098,79 @@ void shock_tests(GameData& data) {
     }
 }
 
+/// Issue #102: Future Shock MAP.051's sewer exits to MAP.050's sets 12 and
+/// 13 arrive inside the pipe SEWRENTR, on its floor, not on its roof. DOS's
+/// foot init (v1.01 0x12c02f) looks for the floor from 0x50 over the feet
+/// (the marker list holds marker Y + 0x10, 0x11c719); the roof stands 83
+/// and 86 over them, out of that reach.
+void sewer_exit_enters_the_pipe(GameData& data) {
+    const std::vector<std::uint8_t> bytes = read_file(
+        std::string(SKYNET_TEST_SOURCE) + "/saves/issue102-map051.sav");
+    REQUIRE(!bytes.empty());
+    // The marker set and the pipe roof over its marker's feet.
+    const std::pair<int, float> exits[] = {{12, 386.0f}, {13, 230.0f}};
+    const float roof_gap = 20.0f;
+
+    GameSession probe(data);
+    probe.load(SaveFile::read(bytes));
+    REQUIRE(probe.mission_file() != nullptr);
+    const std::string from = probe.instance()->id;
+    int arrivals = 0;
+    for (const retroeng::WorldLink& link :
+         probe.mission_file()->world().links()) {
+        const auto exit = std::find_if(
+            std::begin(exits), std::end(exits),
+            [&link](const std::pair<int, float>& e) {
+                return e.first == link.arrival;
+            });
+        if (link.from != from || !link.to || exit == std::end(exits)) {
+            continue;
+        }
+
+        GameSession session(data);
+        session.load(SaveFile::read(bytes));
+        REQUIRE(session.enter_instance(*link.to, link.arrival));
+        CHECK_EQ(50, session.map_number());
+        INFO("arrival marker set " << link.arrival);
+        CHECK(session.player().position.y < exit->second - roof_gap);
+        ++arrivals;
+    }
+
+    CHECK_EQ(2, arrivals);
+}
+
 }  // namespace
 
 TEST_SUITE("session_dos") {
 
+TEST_CASE("session_dos: sewer exit enters the pipe") {
+    if (const std::unique_ptr<GameData> data = shock_data()) {
+        sewer_exit_enters_the_pipe(*data);
+    }
+}
+
 TEST_CASE("session_dos: hit flash rows") {
     hit_flash_rows();
+}
+
+TEST_CASE("session_dos: drowning hit shows no flash") {
+    drowning_hit_shows_no_flash();
+}
+
+TEST_CASE("session_dos: heartbeat below a fifth") {
+    heartbeat_below_a_fifth();
+}
+
+TEST_CASE("session_dos: blast measures to the eye") {
+    blast_measures_to_the_eye();
+}
+
+TEST_CASE("session_dos: blast shoves the soldier") {
+    blast_shoves_the_soldier();
+}
+
+TEST_CASE("session_dos: crouch shrinks the shot body") {
+    crouch_shrinks_the_shot_body();
 }
 
 TEST_CASE("session_dos: save memory round trip") {
@@ -1013,6 +1211,7 @@ TEST_CASE("session_dos: more") {
 
     if (const std::unique_ptr<GameData> data = sky_net_data()) {
         session_tests(*data);
+        objective_without_text_is_silent(*data);
         robot_contact_tests(*data);
         rotor_contact_test(*data);
     }

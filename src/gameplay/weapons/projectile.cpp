@@ -6,7 +6,7 @@
 namespace skynet::weapons {
 
 bool Projectile::spent(const retroeng::Vec3& launch, const retroeng::Vec3& at,
-                       float age) {
+                       float age, float range) {
     if (age >= max_flight) {
         return true;
     }
@@ -15,7 +15,7 @@ bool Projectile::spent(const retroeng::Vec3& launch, const retroeng::Vec3& at,
     const float y = std::fabs(at.y - launch.y);
     const float z = std::fabs(at.z - launch.z);
     const float largest = std::max(x, std::max(y, z));
-    return largest + (x + y + z - largest) / 4.0f > flight_range;
+    return largest + (x + y + z - largest) / 4.0f > range;
 }
 
 retroeng::Vec3 Projectile::steer(const retroeng::Vec3& at,

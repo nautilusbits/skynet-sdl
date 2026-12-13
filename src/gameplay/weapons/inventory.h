@@ -3,9 +3,12 @@
 // Port of SkyNet.Game/Weapons/Inventory.cs: the soldier's arsenal. Owned
 // records (+0x5c bit 0), the 13 shared pools, the two selection registers (the
 // gun on FIRE, the thrown item on THROW) and their separate cooldowns:
+//  - each gun keeps its own cooldown, counted down only while it is in hand
+//    (0x125b76); the vehicle guns share one;
+//  - no switch within switch_lock of the last one (0x1259c6, 0x125a85);
 //  - a shot arms the cooldown at DOS's whole frames at 35 fps
 //    (WeaponRecord::cooldown), counted down by the tick's delta; an empty pool
-//    plays the dry sound and waits dry_delay;
+//    plays the dry sound after the same wait (0x1261b1 arms it first);
 //  - the throw arms its own cooldown (rate 1: 36 DOS frames) before it looks
 //    at the pool, and an empty item fails silently (FUN_001263cc);
 //  - number keys 1-7 pick a group of key_groups, again to cycle in it; ';'/'\'' cycle the
@@ -40,10 +43,9 @@ struct InventoryState {
 
 class Inventory {
 public:
-    /// The Godot port's wait after a dry click (DOS: UNCERTAIN).
-    static constexpr float dry_delay = 0.25f;
-    /// The Godot port's pause after a weapon change.
-    static constexpr float select_delay = 0.15f;
+    /// No switch within 0x13 ticks of the 70 Hz clock [0x38c00] after the
+    /// last one (0x1259c6 primary, 0x125a85 thrown).
+    static constexpr float switch_lock = 0x13 / 70.0f;
     /// F1-F5 -> thrown record (the key poller's chain at 0x11b0f5).
     static constexpr std::array<int, 5> throw_keys{15, 14, 16, 18, 19};
     /// The thrown item selected at the start (0x4449a, on foot).
@@ -64,8 +66,8 @@ public:
 
     int primary() const { return primary_; }
     int thrown() const { return thrown_; }
-    /// Seconds until the gun may fire again.
-    float fire_cooldown() const { return fire_cooldown_; }
+    /// Seconds until the gun in hand may fire again.
+    float fire_cooldown() const;
     float throw_cooldown() const { return throw_cooldown_; }
 
     /// The campaign start: the start list owned, every pool at its initial
@@ -131,13 +133,23 @@ public:
 private:
     static constexpr float epsilon = 1e-4f;
 
+    /// A record's cooldown: its own, the vehicle guns' shared one.
+    float& wait_of(int record);
+    float wait_of(int record) const;
+    /// Counts a cooldown down by one tick.
+    static void count_down(float& wait, float seconds);
+
     WeaponTable table_;
     std::vector<bool> owned_;
     std::vector<int> pools_;
     int primary_ = 0;
     int thrown_ = default_thrown;
-    float fire_cooldown_ = 0.0f;
+    std::vector<float> cooldowns_;
+    float mounted_cooldown_ = 0.0f;
     float throw_cooldown_ = 0.0f;
+    // Seconds since the last switch of each register.
+    float since_select_ = switch_lock;
+    float since_thrown_ = switch_lock;
     // The group a number key last selected from and the index it took (DOS
     // 0x44472 + list +0); -1: none.
     int group_ = -1;

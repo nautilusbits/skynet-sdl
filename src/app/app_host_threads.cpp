@@ -146,6 +146,8 @@ void AppHost::run_loop(retroeng::FixedLoop& loop) {
             continue;
         }
         pacer_.taken();
+        // Closing the splash pumps SDL's events: main only.
+        splash_.presented(window_);
         // As the single thread counts: a frame that reached the screen (or,
         // offscreen, its target).
         if (renderer_->presented() || options_.offscreen) {

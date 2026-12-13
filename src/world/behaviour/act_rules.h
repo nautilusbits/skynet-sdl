@@ -11,7 +11,7 @@
 namespace skynet::behaviour {
 
 /// What an act id makes of the entity that carries it (one handler family of
-/// the table at SKYNET.EXE 0x59b00).
+/// the table at SKYNET.EXE 0x59e00).
 enum class ActKind {
     None,
     Light,
@@ -85,7 +85,7 @@ struct WaterAct {
     }
 };
 
-/// A mover id's row of the 0x59b00 slot config words.
+/// A mover id's row of the 0x59e00 slot config words.
 struct MoverSlot {
     MoverFamily family = MoverFamily::Slide;
     int p4 = 0;
@@ -120,14 +120,17 @@ public:
 
     static constexpr float swing_speed = 512.0f;
     static constexpr float slide_speed_slow = 70.0f, slide_speed_fast = 140.0f;
-    static constexpr float rot_speed = 153.0f;
+    /// Continuous rotators 0x39-0x3E: 0x200 angle units a second, a quarter
+    /// turn (v1.01 0x138544).
+    static constexpr float rot_speed = 512.0f;
     /// 0x5F free fall (v1.01 0x1385a0): v^2 = 0x3100 * s in 1/16 units, i.e.
     /// g = 392 u/s^2.
     static constexpr float fall_gravity = 392.0f;
+    /// 0x5F's least fallen distance for the speed (8 sixteenths, 0x1385b8).
+    static constexpr float fall_start = 0.5f;
 
-    /// 0xEF: 60 units from the eye (v1.01 0x1386a0), plus the Godot port's
-    /// 26-unit capsule pad.
-    static constexpr float prox_gate_radius = 60.0f, player_radius = 26.0f;
+    /// 0xEF: 60 units from the eye (v1.01 0x1386c0).
+    static constexpr float prox_gate_radius = 60.0f;
     static constexpr float prox_chain_a_radius = 256.0f,
                            prox_chain_b_radius = 1024.0f;
     /// The port's touch radius of an 0xF0 doorway sprite (2D, feet) and its
@@ -136,18 +139,22 @@ public:
     /// own floor, 170 and 293 u over the two below).
     static constexpr float teleport_touch_radius = 90.0f,
                            prox_vertical_window = 128.0f;
-    /// How far the crosshair reaches a wall button (Godot USE_RAY).
+    /// How far a network client's crosshair reaches a wall button (Godot
+    /// USE_RAY).
     static constexpr float use_ray = 600.0f;
     /// One TRANSFRM.PRS stage per qualifying hit or enable: the counter step
     /// of handler 0x120833.
     static constexpr float destruct_per_stage = 16.0f;
-    /// Flicker/strobe lights step at 20 Hz.
-    static constexpr float light_fx_tick = 1.0f / 20.0f;
+    /// Flicker/strobe lights step once a DOS frame (0x137f13, 0x137f3b), at
+    /// the robots' DOS frame rate (Robots::dos_fps); a flicker toggles when
+    /// rand & 0x1f is over 15.
+    static constexpr float light_fx_tick = 1.0f / 35.0f;
+    static constexpr int flicker_roll = 0x20, flicker_over = 15;
     /// Path vehicles (cargo truck, convoy): enemy types 46-52 driving a marker
     /// chain.
     static constexpr int path_vehicle_first = 46, path_vehicle_last = 52;
 
-    /// Mover ids -> (family, p4, p6) from the 0x59b00 slot config words.
+    /// Mover ids -> (family, p4, p6) from the 0x59e00 slot config words.
     static const std::unordered_map<int, MoverSlot>& mover_table();
 
     /// One-shot sound cues 0xDB-0xEB -> the sound id (slot +4 word).

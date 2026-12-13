@@ -7,30 +7,49 @@
 // bottom of the hull), the eye and the VIEW: its yaw and pitch are where the
 // camera - and so the guns, the use ray and the compass - point.
 //
-// Jeep (DOS handler 0x134eec, data ds:0x23700): the keys drive, the mouse turns
-// the TURRET, which is the camera. Throttle 1148 / max(1, v / 21.45) up to
-// 683.6, brake 459 to -140, coasting drag 153, the slope adds 1148*sin; the
-// heading turns only on the ground above 21.45 u/s at wheel*721.6 / v rad/s, at
-// most 1.074, reversed when backing; the wheel goes lock to lock in 0.305 s.
-// The turret's pitch is DOS's +-0x100 of 2048 = +-45 degrees (0x135b04); its
-// yaw is relative to the car (DAT_00069911) and DOS clamps it nowhere, so the
-// turret turns the full circle while the cockpit stays with the car; the guns
-// fire along the view. Port tuning kept: TURN keys swing the car at 2.4 rad/s,
-// the cab tilts with the ground, a wall throws the car back at its own speed.
+// Jeep (DOS v1.01 pedals 0x1356ec, move 0x135c95, data ds:0x23a00): four
+// wheel points, no body against the ground.
 //
-// HK (mover 0x131100): thrust along the view, no gravity; 800 ahead, 400 back
+//      FL o-----o FR     40 either side, 70 ahead and behind (0x135600)
+//         |  ^  |        front pair: steering (0x23b9c)
+//         | car |        rear pair: throttle and brake (0x23b98)
+//      RL o-----o RR     hull: 4 spheres of 50 against meshes only
+//
+// Each tick: the pedals (a rear wheel down to drive or brake, a front wheel
+// down to steer, either for the coasting drag); the wheel turns the heading
+// (0x135a01); the wheels take their x/z from the car BEFORE it moves
+// (0x135e83), the car moves by its speed in x/z (0x135dec); each wheel falls
+// at 392 (0x135fb4) and, falling, lands on the highest ground at its x/z -
+// the terrain at any height, a mesh top from 10 under it to 60 over it - and
+// bounces back up at a third of its fall (0x135f71, reciprocal table
+// 0x35c80[3]). The car stands on the higher diagonal's mean; its pitch comes
+// from that side's front-rear pair, its roll from the front pair; the slope
+// adds 1148*sin(pitch) while a wheel is down (0x136045). A hull touching a
+// mesh undoes the tick, negates the speed and centres the wheel (0x13627e,
+// 0x135db4). The eye is 70 over the car (0x1361e1). The pedals: throttle
+// 1148 / gear up to 683.6, brake 459 to -140, drag 153; the heading turns
+// above 21.45 u/s at wheel*721.6 / v rad/s, at most 1.074; the wheel goes
+// lock to lock in 0.305 s. The turret's pitch is +-45 degrees (0x135b04),
+// its yaw about the car free. Port tuning kept: TURN keys swing the car at
+// 2.4 rad/s; ENHANCED softens the view's tilt (JeepTilt::Softened).
+//
+// HK (mover 0x131600): thrust along the view, no gravity; 800 ahead, 400 back
 // at 900 u/s^2, sidestep 400 (550 with RUN) and climb 200 at 700 u/s^2;
-// keyboard yaw a flat 90 degrees/s, pitch +-45 degrees. The ceiling is the
+// pitch +-45 degrees. The mouse and keys set a target turn rate (keys 90
+// degrees/s); the rate slews at 270 degrees/s^2 and stays within 90
+// degrees/s, so the HK turns heavily. The ceiling is the
 // first marker of type 3's Y ([0x390df]): the EYE never ends above it, and a
 // move a hill would carry over it is undone with the speed back at -1/4. DOS
 // has no floor band: under the ceiling the HK flies as low as the ground lets
 // it. On a level start the eye rises 400 (entry 0x131fea).
 
+#include <array>
 #include <functional>
 #include <limits>
 #include <optional>
 
 #include "gameplay/player/player_controller.h"
+#include "gameplay/vehicles/ramming.h"
 #include "world/missions/vehicle_mode.h"
 #include "retroeng/core/loop.h"
 #include "retroeng/core/math.h"
@@ -42,7 +61,10 @@ class MapFile;
 
 namespace skynet::vehicles {
 
-class Ramming;
+/// How the jeep's view tilts with its wheels: DOS's whole angle at once
+/// (ORIGINAL), or the port's softened, eased one (ENHANCED: 85 % of the
+/// pitch, 70 % of the roll).
+enum class JeepTilt { Dos, Softened };
 
 /// The eye and the view between the last two ticks, the cab's roll included.
 struct VehicleView {
@@ -55,17 +77,32 @@ struct VehicleView {
 class VehicleController : public player::PlayerMover {
 public:
     // --- seats and bodies (fly_camera.gd VEH_EYE, VEH_CAPSULE) ---
-    static constexpr float jeep_eye = 92.0f;
+    /// DOS 0x1361e1: the eye 0x46 over the car (the wheels' level).
+    static constexpr float jeep_eye = 70.0f;
     static constexpr float hk_eye = 110.0f;
-    /// The Godot capsules (55 x 110, 110 x 220) as one sphere each, resting on
-    /// the position.
+    /// The jeep's hazard probe: the Godot capsule (55 x 110) as one sphere
+    /// resting on the position. The HK's world body: one sphere of 80 at the
+    /// eye (body table 0x38e71).
     static constexpr float jeep_radius = 55.0f;
-    static constexpr float hk_radius = 110.0f;
-    /// The steepest ground the wheels hold (Godot VEH_MAX_SLOPE_DEG; the
-    /// soldier's is 40 degrees).
-    static constexpr float jeep_max_slope_degrees = 75.0f;
-    /// cos(75 degrees).
-    static constexpr float jeep_floor_min_y = 0.25881905f;
+    static constexpr float hk_radius = 80.0f;
+
+    // --- jeep wheels (0x135600, 0x135f71) ---
+    /// Half the track and half the wheelbase ([0x23a88], [0x23a8c]).
+    static constexpr float jeep_track = 40.0f;
+    static constexpr float jeep_base = 70.0f;
+    /// The probe 0x138d00 finds a mesh top this far over a wheel (ecx -0x3c)
+    /// and this far under it (esi 0xa).
+    static constexpr float jeep_step = 60.0f;
+    static constexpr float jeep_probe_under = 10.0f;
+    /// A landing wheel goes back up at this part of its fall (0x35c80[3]).
+    static constexpr float jeep_wheel_bounce = 1.0f / 3.0f;
+    /// The hull (table 0x38e2d): spheres of 50, 20 right of the centre and
+    /// 55 up, at these distances ahead.
+    static constexpr float jeep_hull_radius = 50.0f;
+    static constexpr float jeep_hull_right = 20.0f;
+    static constexpr float jeep_hull_up = 55.0f;
+    static constexpr std::array<float, 4> jeep_hull_ahead = {90.0f, 24.0f,
+                                                             -23.0f, -85.0f};
 
     // --- jeep (0x134eec) ---
     static constexpr float jeep_max_speed = 683.6f;
@@ -81,12 +118,13 @@ public:
     /// DOS 0x135fb4: 0x188 u/s^2 on every wheel, the soldier's gravity.
     static constexpr float jeep_gravity = 392.0f;
     static constexpr float jeep_key_turn_rate = 2.4f;
+    /// ENHANCED's tilt: eased in at this rate, this part of the angle.
     static constexpr float jeep_tilt_rate = 6.0f;
+    static constexpr float jeep_soft_pitch = 0.85f;
+    static constexpr float jeep_soft_roll = 0.7f;
     /// The turret's pitch +-45 degrees (DOS 0x135b04); its yaw about the car is
     /// free (no clamp in DOS).
     static constexpr float jeep_aim_pitch = 3.14159274f / 4.0f;
-    /// A wall bounce needs this speed (fly_camera.gd _drive).
-    static constexpr float jeep_bounce_speed = 50.0f;
     /// The pedals' pitch of the view (DOS 0x23aa8 >> 8, in 2048ths of a
     /// turn): the throttle lifts the nose by the speed it adds, the brake
     /// dips it by half the speed it takes, at most this much (0x135744,
@@ -107,7 +145,7 @@ public:
     /// With no wheel down the engine revs as at 5/4 of the speed (0x135da7).
     static constexpr float jeep_engine_free = 1.25f;
 
-    // --- HK (0x131100) ---
+    // --- HK (0x131600) ---
     static constexpr float hk_speed = 800.0f;
     static constexpr float hk_back_speed = 400.0f;
     static constexpr float hk_accel = 900.0f;
@@ -117,6 +155,17 @@ public:
     static constexpr float hk_climb = 200.0f;
     static constexpr float hk_climb_accel = 700.0f;
     static constexpr float hk_turn_rate = 1.571f;
+    /// 0x131600: the turn rates slew at 0x60000 a second (2048ths << 8), at
+    /// most 0x20000 (hk_turn_rate); a mouse move of one pixel in a DOS frame
+    /// asks for 0x1000 (16 2048ths a second).
+    static constexpr float hk_rate_slew = 0x600 * 3.14159274f / 1024.0f;
+    static constexpr float hk_mouse_rate = 16.0f;
+    /// The HK's bank (0x131600 end): toward a quarter of the yaw rate, none
+    /// under 0x1000 (in 2048ths << 8), slewing at 0xc000 a second; the
+    /// camera rolls by it (0x1049b0): 22.5 degrees at the full rate.
+    static constexpr float hk_bank_share = 0.25f;
+    static constexpr float hk_bank_min = 0x10 * 3.14159274f / 1024.0f;
+    static constexpr float hk_bank_slew = 0xc0 * 3.14159274f / 1024.0f;
     static constexpr float hk_pitch_max = 0.785f;
     /// On a level start the HK's eye rises this much over the marker (0x131fea).
     static constexpr float hk_entry_rise = 400.0f;
@@ -148,12 +197,17 @@ public:
     float wheel() const noexcept { return wheel_; }
     float tilt_pitch() const noexcept { return tilt_pitch_; }
     float tilt_roll() const noexcept { return tilt_roll_; }
-    /// The view's roll (the cab's tilt; 0 in the HK).
+    /// The view's roll (the cab's tilt; the HK's bank into its turn).
     float roll() const noexcept { return roll_; }
     /// The engine loop's rate, a multiple of the clip's own (1 in the HK).
     float engine_pitch() const noexcept { return engine_pitch_; }
     bool on_floor() const noexcept { return on_floor_; }
     bool on_wall() const noexcept { return on_wall_; }
+    /// The jeep's wheels down after the last tick: front pair, rear pair.
+    int front_down() const noexcept { return front_down_; }
+    int rear_down() const noexcept { return rear_down_; }
+    /// The view's tilt (the app sets it from the look).
+    JeepTilt tilt = JeepTilt::Dos;
     /// The world Y the HK's eye may not rise above; +inf none.
     float ceiling = std::numeric_limits<float>::infinity();
     /// A sound to play (DOS ids: crash 30, skid 29, car start 123).
@@ -183,10 +237,10 @@ public:
     void step(player::PlayerController& body, const retroeng::TickInput& tick,
               float seconds, const player::PlayerActions& actions) override;
 
-    /// Runs `ram` on the move just made and applies its outcome; true when the
-    /// move was undone (the wall bounce must not negate the speed a second
-    /// time).
-    bool ram_after_move(const retroeng::Vec3& pre_pos, float pre_yaw, float dt);
+    /// Runs `ram` on the move just made and applies its outcome: Bounced and
+    /// Stopped undo the move.
+    RamOutcome ram_after_move(const retroeng::Vec3& pre_pos, float pre_yaw,
+                              float dt);
 
     /// The eye and the view between the last two ticks, the cab's roll
     /// included; `look`: the mouse motion the next tick takes, drawn now
@@ -210,9 +264,35 @@ public:
 private:
     static constexpr float skin = 0.25f;
     static constexpr int slide_iterations = 4;
-    /// How far under an airborne hull the cab still tilts with the ground
-    /// (DOS 0x135f7f: 0x3c).
-    static constexpr float jeep_wheel_reach = 60.0f;
+    static constexpr int wheel_count = 4;
+    /// How far over a wheel the probe looks for the terrain (DOS takes it at
+    /// any height).
+    static constexpr float jeep_terrain_reach = 4000.0f;
+    /// A body moved further than this between ticks was put there (a load, a
+    /// level start): the wheels are seated again.
+    static constexpr float jeep_teleport = 200.0f;
+
+    /// One wheel point (DOS's 0x1c-byte record): where it is, its fall speed
+    /// (u/s, up positive).
+    struct Wheel {
+        retroeng::Vec3 at;
+        float vy = 0.0f;
+    };
+
+    /// The car's frame from its wheels (0x136045).
+    struct Pose {
+        float pitch = 0.0f;
+        float roll = 0.0f;
+        retroeng::Vec3 right{1.0f, 0.0f, 0.0f};
+        retroeng::Vec3 up{0.0f, 1.0f, 0.0f};
+        retroeng::Vec3 ahead{0.0f, 0.0f, -1.0f};
+    };
+
+    /// The ground a wheel stands on: its height and owner.
+    struct Ground {
+        float y = 0.0f;
+        int owner = -1;
+    };
     /// A DOS angle unit (2048 to the turn) in radians.
     static constexpr float dos_angle = 3.14159274f / 1024.0f;
     /// A DOS sound pitch of the clip's own rate (11025 Hz).
@@ -224,22 +304,38 @@ private:
     static float move_toward(float from, float to, float by);
 
     void drive(float dt, float fwd_in, float str_in);
+    /// DOS 0x1356ec: throttle, brake, steering keys and the drag.
+    void pedals(float dt, float fwd_in, float str_in);
+    /// DOS 0x135a01: the wheel back to centre, the lean, the heading.
+    void steer(float dt);
+    /// DOS 0x135e83: the wheels' x/z about the car.
+    void place_wheels();
+    /// DOS 0x135fb4: every wheel falls.
+    void fall_wheels(float dt);
+    /// DOS 0x135f1e: every falling wheel lands; counts the pairs down.
+    void ground_wheels();
+    /// DOS 0x136045: the car's height and frame from its wheels.
+    void settle_body();
+    /// The wheels under the car where it stands, at rest (0x135600).
+    void seat_wheels();
+    /// DOS's probe 0x138d00 at a wheel; nullopt: no ground.
+    std::optional<Ground> ground_at(const retroeng::Vec3& at) const;
+    /// DOS 0x13ac3e: a hull sphere touches a mesh face.
+    bool hull_blocked() const;
+    /// The turret's view, the cab's tilt and the engine from the pose.
+    void aim_view(float dt);
     void hover(float dt, float fwd_in, float str_in, float vert, bool run);
+    /// DOS 0x131600: the mouse or keys' target rates, slewed and capped, turn
+    /// the view.
+    void turn_hk(float dt, float turn, float tilt, retroeng::Vec2 mouse);
     /// After the move the eye never ends above the ceiling; when the hull would
     /// then sit inside what it hit, the move is undone the DOS way (old
     /// position, speed -1/4).
     void clamp_to_ceiling(const retroeng::Vec3& was);
-    /// Move, slide along what stops the hull; `floor_min_y` nullopt: floating
-    /// (every contact is a wall), else floors by the slope limit and the snap
-    /// down.
-    void move_and_slide(float dt, bool on_floor_before,
-                        std::optional<float> floor_min_y);
+    /// Move, slide along what stops the HK: every contact is a wall.
+    void move_and_slide(float dt);
 
     void snapshot();
-
-    /// The floor's normal within a wheel's reach under the airborne hull
-    /// (DOS wheels look 0x3c up, 0x135f7f).
-    std::optional<retroeng::Vec3> ground_below() const;
 
     /// The view's yaw and pitch between the last two ticks, the mouse
     /// late-latched (#51): the last tick's turn whole and `look`, the motion
@@ -262,6 +358,13 @@ private:
     float roll_ = 0.0f;
     bool on_floor_ = false;
     bool on_wall_ = false;
+    std::array<Wheel, wheel_count> wheels_{};
+    Pose pose_;
+    int front_down_ = 0;
+    int rear_down_ = 0;
+    int floor_owner_ = -1;
+    bool steered_ = false;
+    retroeng::Vec3 last_pos_;
     // The pedals' pitch (DOS 0x23aa8 >> 8; negative: nose up) and the
     // wheel's lean (0x23aa0), in 2048ths.
     float dip_ = 0.0f;
@@ -282,6 +385,9 @@ private:
     // interpolated: #51); presentation only.
     float mouse_yaw_ = 0.0f;
     float mouse_pitch_ = 0.0f;
+    // The HK's turn rates (rad/s, 0x52204 yaw, 0x52200 pitch).
+    float yaw_rate_ = 0.0f;
+    float pitch_rate_ = 0.0f;
 };
 
 }  // namespace skynet::vehicles

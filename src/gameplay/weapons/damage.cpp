@@ -18,6 +18,11 @@ bool Damageable::ray(const Vec3& origin, const Vec3& direction, float max,
            distance <= max;
 }
 
+Vec3 Damageable::hit_normal(const Vec3& /*origin*/, const Vec3& direction,
+                            float /*max*/) const {
+    return -direction;
+}
+
 std::vector<Damageable*> DamageTargets::all() const {
     std::vector<Damageable*> targets;
     targets.reserve(by_owner_.size() + spheres_.size());

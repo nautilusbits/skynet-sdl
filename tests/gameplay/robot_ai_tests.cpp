@@ -225,9 +225,40 @@ void walker_stands_test(const GameData& data) {
     CHECK(off(walker, far_soldier) < 0.1f);
 }
 
+/// #100: a standing walker (0x13c810) skips the anim step (0x137d8b) and the
+/// frame sounds (0x137db1): an ambush neither walks on the spot nor is heard.
+void walker_still_test(const GameData& data, const std::string& name) {
+    Arena arena(data, floor_tris());
+    Robots& robots = *arena.robots;
+    Enemy& walker = robots.add(type_of(name), Vec3{100.0f, 0.0f, 0.0f},
+                               3.14159265f / 2.0f);
+    robots.tick(dos_dt, far_soldier);
+    REQUIRE(walker.brain() != nullptr);
+    int frame = walker.root().frame;
+    int starts = walker.brain()->anim_starts();
+    int steps = 0;
+    int stepped = 0;
+    for (float t = 0.0f; t < 4.0f; t += dos_dt) {
+        robots.tick(dos_dt, far_soldier);
+        for (const auto source : walker.brain()->sound_sources()) {
+            steps += source == skynet::enemies::AisSoundSource::Frame ? 1 : 0;
+        }
+
+        // A block the script starts shows its first frame; no other change.
+        const bool same_block = walker.brain()->anim_starts() == starts;
+        stepped += same_block && walker.root().frame != frame ? 1 : 0;
+        frame = walker.root().frame;
+        starts = walker.brain()->anim_starts();
+    }
+
+    INFO(name);
+    CHECK(steps == 0);
+    CHECK(stepped == 0);
+}
+
 /// 0x13c66f: a walker that holds a trail point follows it with no sight
-/// test, the next within 25 (0x13b817): round the end of a wall, to where
-/// the soldier went.
+/// test, the next within 25 (0x13b817): along the wall the soldier went
+/// behind.
 void walker_trail_test(const GameData& data) {
     // A wall at x = 200 from z = 0 to z = 3000: the soldier walks east, then
     // north behind it, slowly enough that the 150-point ring (750 units)
@@ -262,8 +293,44 @@ void walker_trail_test(const GameData& data) {
         unseen += walker.sees() ? 0.0f : dos_dt;
     }
 
+    // His newest point lies behind the wall: each slide along it takes the
+    // one older (0x13c7c5), each free step 2 newer (0x13c7df), so it stops
+    // at the wall, short of its end.
     CHECK(unseen > 3.0f);
-    CHECK(flat_distance(walker.position(), soldier) < 300.0f);
+    CHECK(walker.position().z > 400.0f);
+    CHECK(walker.position().x < 200.0f);
+}
+
+/// CLASSIC walker: a free step takes the point 2 newer (v1.01 0x13c7df,
+/// 0x13b817), so it cuts across his way and does not walk all of it.
+void walker_cuts_trail_test(const GameData& data) {
+    Arena arena(data, floor_tris());
+    Robots& robots = *arena.robots;
+    Enemy& walker = robots.add(type_of("endoskel"), Vec3{},
+                               facing(Vec3{0.0f, 0.0f, -1000.0f}));
+
+    // He runs east 400 from his start, then north 300, and stands: walking
+    // his way would take the walker through his start.
+    const Vec3 start{0.0f, 0.0f, -1000.0f};
+    const Vec3 path[] = {start, {400.0f, 0.0f, -1000.0f},
+                         {400.0f, 0.0f, -1300.0f}};
+    constexpr int legs = 3;
+    Vec3 soldier = path[0];
+    int leg = 1;
+    float closest = std::numeric_limits<float>::max();
+    for (float t = 0.0f; t < 40.0f; t += dos_dt) {
+        if (leg < legs) {
+            const Vec3 to = path[leg] - soldier;
+            const float step = 200.0f * dos_dt;
+            soldier = to.length() <= step ? path[leg++]
+                                          : soldier + retroeng::normalize(to) * step;
+        }
+
+        robots.tick(dos_dt, soldier);
+        closest = std::min(closest, flat_distance(walker.position(), start));
+    }
+
+    CHECK(closest > 150.0f);
 }
 
 /// #87: a walker on a catwalk 146 high (MAP.283's) never steps off its edge
@@ -598,7 +665,10 @@ TEST_CASE("robot_ai: game data") {
     }
 
     walker_stands_test(*data);
+    walker_still_test(*data, "raptor");
+    walker_still_test(*data, "endoskel");
     walker_trail_test(*data);
+    walker_cuts_trail_test(*data);
     walker_ledge_test(*data, RobotAi::Classic);
     walker_ledge_test(*data, RobotAi::Improved);
     hk_flies_unseen_test(*data);

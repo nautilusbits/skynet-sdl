@@ -167,17 +167,13 @@ void GameSession::place_player(const MapState& state, int marker_set,
     } else {
         PlayerStartPosition start =
             PlayerStart::find(*state.map, wld(), marker_set);
-        const bool foot = arrival_mode() == missions::VehicleMode::Foot;
-        if (foot) {
-            start.feet =
-                PlayerStart::raise(world(), player_.body(), start.feet);
-        }
-        start.feet = PlayerStart::clear(world(), player_.body(), start.feet);
         // On foot DOS stands him on the floor (FUN_0012c02f); a vehicle
         // keeps the marker's height (its own init).
-        if (foot) {
+        if (arrival_mode() == missions::VehicleMode::Foot) {
+            start.feet = PlayerStart::ground(world(), wld(), start.feet);
+        } else {
             start.feet =
-                PlayerStart::ground(world(), player_.body(), start.feet);
+                PlayerStart::clear(world(), player_.body(), start.feet);
         }
         player_.spawn(start.feet, start.yaw);
         player_.noclip = false;

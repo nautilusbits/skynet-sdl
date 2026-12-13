@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <set>
 #include <utility>
+#include <vector>
 
 #include "retroeng/render/renderer.h"
 #include "formats/model3d.h"
@@ -23,6 +25,28 @@ Vec3 to_vec3(const formats::Vec3f& v) { return Vec3{v.x, v.y, v.z}; }
 /// than 1/4 unit share a position when smoothing (the Godot port's key).
 int round_key(float value) {
     return static_cast<int>(std::nearbyint(value * 4.0f));
+}
+
+/// A face's corners from its lowest index on, winding kept: {5, 2, 9} and
+/// {2, 9, 5} match, the back side {9, 2, 5} does not.
+std::vector<int> corner_cycle(const std::vector<int>& indices) {
+    std::vector<int> cycle = indices;
+    std::rotate(cycle.begin(), std::min_element(cycle.begin(), cycle.end()),
+                cycle.end());
+    return cycle;
+}
+
+/// Faces repeating an earlier face's corners and side (BLG2.3D's face 7, a
+/// flat copy of face 0, #96). DOS fills whole polygons, so one copy always
+/// covers the other; a depth buffer splits them into triangles that fight.
+/// The first in file order stays.
+std::vector<bool> repeated_faces(const formats::Model3D& model) {
+    std::vector<bool> repeated(model.faces().size(), false);
+    std::set<std::vector<int>> seen;
+    for (std::size_t i = 0; i < model.faces().size(); ++i) {
+        repeated[i] = !seen.insert(corner_cycle(model.faces()[i].indices)).second;
+    }
+    return repeated;
 }
 
 }  // namespace
@@ -95,8 +119,12 @@ std::vector<ModelSurface> ModelMesh::surfaces(
         corner_normals(positions, stored, smooth ? smooth_angle_deg : 0.0f);
 
     // Faces by texture word, ascending; the faces of a group in file order.
+    const std::vector<bool> repeated = repeated_faces(model);
     std::map<int, std::vector<std::size_t>> groups;
     for (std::size_t i = 0; i < model.faces().size(); ++i) {
+        if (repeated[i]) {
+            continue;
+        }
         groups[model.faces()[i].texture].push_back(i);
     }
 

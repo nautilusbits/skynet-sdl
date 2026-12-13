@@ -61,8 +61,10 @@ void skynet_soldier_starts_with_the_scanner_on_key_1() {
     // Key 1's group is [0, 13]: the pipe, then the scanner, then the pipe.
     CHECK(inv.select_group(0));
     CHECK_EQ(WeaponTable::pipe, inv.primary());
+    inv.tick(Inventory::switch_lock);
     CHECK(inv.select_group(0));
     CHECK_EQ(WeaponTable::motion_detector, inv.primary());
+    inv.tick(Inventory::switch_lock);
     CHECK(inv.select_group(0));
     CHECK_EQ(WeaponTable::pipe, inv.primary());
 }
@@ -126,7 +128,8 @@ void in_hand_the_scanner_plots_the_robots(GameData& data) {
     CHECK(!robot->alive());
     CHECK(!has_blip(session.scanner().blips, spot));
 
-    // The pipe in hand: no plot.
+    // The pipe in hand: no plot (a switch waits out the last one's lock).
+    inv.tick(Inventory::switch_lock);
     CHECK(inv.select(WeaponTable::pipe));
     CHECK(!session.detector_active());
 }

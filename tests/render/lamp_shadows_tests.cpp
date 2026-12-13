@@ -353,6 +353,10 @@ void fire_east(WeaponSystem& weapons) {
     Shooter shooter;
     shooter.yaw = -3.14159265f / 2.0f;
     weapons.tick(input, shooter, dt);
+    // The bullet flies to the wall while the muzzle flash still shows.
+    for (int i = 0; i < 3; ++i) {
+        weapons.tick(WeaponInput{}, shooter, dt);
+    }
 }
 
 // GitHub #17: the soldier's own muzzle flash shadows at SHADOWS High in a
@@ -360,7 +364,7 @@ void fire_east(WeaponSystem& weapons) {
 void test_own_flash_shadows_at_high_only() {
     const WeaponTable table = WeaponTable::shipped();
     CollisionWorld world;
-    TriangleGrid grid = wall(900.0f);
+    TriangleGrid grid = wall(200.0f);
     world.add(grid);
     WeaponSystem weapons(table, world);
     fire_east(weapons);
@@ -398,7 +402,7 @@ void test_own_flash_shadows_at_high_only() {
 void test_a_bullet_hit_lights_like_a_hand_laser_hit() {
     const WeaponTable table = WeaponTable::shipped();
     CollisionWorld world;
-    TriangleGrid grid = wall(900.0f);
+    TriangleGrid grid = wall(200.0f);
     world.add(grid);
     WeaponSystem weapons(table, world);
     fire_east(weapons);
@@ -524,6 +528,8 @@ void test_newest_explosions_shadow_up_to_the_cap() {
     weapons.inventory().grant(rocket);
     const auto record = static_cast<std::size_t>(rocket);
     weapons.inventory().add_ammo(table.weapons[record].pool, 50);
+    // Only the gun in hand counts its cooldown down (0x125b76).
+    weapons.inventory().select(rocket);
     constexpr int blasts = GameLights::shadowed_blasts + 2;
     for (int i = 0; i < blasts; ++i) {
         own_rocket(weapons, rocket,

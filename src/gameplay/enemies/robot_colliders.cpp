@@ -119,6 +119,17 @@ Robots* RobotColliders::current() const {
     return robots;
 }
 
+bool RobotColliders::reaches(const retroeng::physics::SphereBody& body,
+                             const Vec3& feet, float reach) {
+    if (current() == nullptr) {
+        return false;
+    }
+
+    const retroeng::physics::SphereBody grown(body.radius() + reach,
+                                              body.offsets());
+    return alone_.overlaps(grown, feet);
+}
+
 bool RobotColliders::blocks(const Enemy& r) {
     return r.alive() && !(r.on_path() && r.is_flying());
 }

@@ -194,6 +194,13 @@ float EnemyPart::reach() const {
 bool EnemyPart::ray(const retroeng::Vec3& origin,
                     const retroeng::Vec3& direction, float max,
                     float& distance) const {
+    retroeng::Vec3 normal;
+    return nearest(origin, direction, max, distance, normal);
+}
+
+bool EnemyPart::nearest(const retroeng::Vec3& origin,
+                        const retroeng::Vec3& direction, float max,
+                        float& distance, retroeng::Vec3& normal) const {
     // The quick reject: the sphere round the origin through the drawn frame's
     // farthest vertex.
     distance = max;
@@ -212,17 +219,45 @@ bool EnemyPart::ray(const retroeng::Vec3& origin,
 
     const retroeng::Vec3 o = inverse.transform_point(origin);
     const retroeng::Vec3 d = inverse.transform_direction(direction);
-    bool hit = false;
+    const retroeng::physics::Triangle* struck = nullptr;
     for (const retroeng::physics::Triangle& tri :
          triangles(model->model, frame)) {
         float t = 0.0f;
         if (retroeng::physics::intersect::ray(o, d, tri, t) && t <= distance) {
             distance = t;
-            hit = true;
+            struck = &tri;
         }
     }
 
-    return hit;
+    if (struck == nullptr) {
+        return false;
+    }
+
+    // The face's normal in world axes, turned to face the ray: both sides
+    // strike.
+    const retroeng::Vec3 a = world.transform_point(struck->a);
+    const retroeng::Vec3 b = world.transform_point(struck->b);
+    const retroeng::Vec3 c = world.transform_point(struck->c);
+    const retroeng::Vec3 n = retroeng::cross(b - a, c - a);
+    if (n.length_squared() < 1e-12f) {
+        normal = -direction;
+        return true;
+    }
+
+    normal = retroeng::normalize(n);
+    if (retroeng::dot(normal, direction) > 0.0f) {
+        normal = -normal;
+    }
+    return true;
+}
+
+retroeng::Vec3 EnemyPart::hit_normal(const retroeng::Vec3& origin,
+                                     const retroeng::Vec3& direction,
+                                     float max) const {
+    float distance = 0.0f;
+    retroeng::Vec3 normal;
+    return nearest(origin, direction, max, distance, normal) ? normal
+                                                              : -direction;
 }
 
 }  // namespace skynet::enemies

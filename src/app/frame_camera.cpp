@@ -65,6 +65,16 @@ Mat4 eye_view(FrameCamera& camera, float alpha, const CameraScene& scene) {
     eye = body.eye;
     Mat4 view_matrix = body.view;
 
+    // A shot's recoil moves the view back along it (0x117acc), the body
+    // stays.
+    const Vec3 recoil = game.weapons().recoil();
+    if (recoil.length_squared() > 0.0f) {
+        eye += recoil;
+        view_matrix = view_along(
+            eye, player::PlayerController::direction(body.yaw, body.pitch),
+            Vec3{0.0f, 1.0f, 0.0f});
+    }
+
     // A vehicle drives the eye (noclip flies the body's own).
     if (scene.vehicles.riding() && !game.player().noclip) {
         const vehicles::VehicleView seat =
