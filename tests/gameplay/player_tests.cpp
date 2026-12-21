@@ -259,6 +259,41 @@ void player_jump_and_crouch_test() {
     CHECK(near(0.0f, player.velocity.y));
 }
 
+void player_crouch_in_air_test() {
+    // FUN_0012bf5d: the eye goes down only with the feet on a floor, so CROUCH
+    // in a jump neither stops him nor lowers him (#107).
+    CollisionWorld world;
+    TriangleGrid floor = floor_grid(0.0f);
+    world.add(floor);
+
+    const PlayerActions a = player_actions();
+    PlayerController player(world);
+    player.spawn(Vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+    TickInput tick;
+    tick.down = mask(a.forward);
+    for (int i = 0; i < 30; ++i) {
+        player.step(tick, dt, a);
+    }
+    tick.down = mask(a.forward) | mask(a.jump);
+    player.step(tick, dt, a);
+    REQUIRE(!player.on_floor());
+
+    tick.down = mask(a.forward) | mask(a.crouch);
+    const float ahead = player.velocity.z;
+    const float up = player.velocity.y;
+    player.step(tick, dt, a);
+    CHECK(near(75.0f, player.eye));
+    CHECK(near(ahead, player.velocity.z));
+    CHECK(near(up - 392.0f * dt, player.velocity.y));
+
+    // Landed, the held key takes him down.
+    for (int i = 0; i < 120; ++i) {
+        player.step(tick, dt, a);
+    }
+    CHECK(player.on_floor());
+    CHECK(near(35.0f, player.eye));
+}
+
 void player_noclip_test() {
     CollisionWorld world;
     const PlayerActions a = player_actions();
@@ -632,6 +667,10 @@ TEST_CASE("player: player walk test") {
 
 TEST_CASE("player: player jump and crouch test") {
     player_jump_and_crouch_test();
+}
+
+TEST_CASE("player: crouch in the air test") {
+    player_crouch_in_air_test();
 }
 
 TEST_CASE("player: player noclip test") {

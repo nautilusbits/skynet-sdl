@@ -79,6 +79,10 @@ public:
     /// them).
     void bake_nav(const formats::MapFile& map, int number);
 
+    /// The cell PVS of an indoor map, for the renderer's robot culling; kept
+    /// beside the nav bakes, none without their folder.
+    void bake_pvs(const formats::MapFile& map, int number);
+
 private:
     formats::GameData& data_;
     audio::SoundBank* sounds_;

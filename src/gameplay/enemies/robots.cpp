@@ -577,6 +577,14 @@ void Robots::bomb(Enemy& robot, int ammo_type, const Vec3& at) {
                          Enemy::bomb_fall);
 }
 
+float Robots::blast_strength(int ammo_type) const {
+    // A negative damage is a radial one (AmmoRecord).
+    return weapons_ == nullptr
+               ? 0.0f
+               : static_cast<float>(
+                     std::max(-ammo_of(*weapons_, ammo_type).damage, 0));
+}
+
 namespace {
 
 /// Hearing radii by NoiseKind (units); a noise behind the level is heard at

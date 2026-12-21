@@ -13,6 +13,8 @@
 
 #include "retroeng/platform/display.h"
 #include "retroeng/render/colour_grade.h"
+#include "retroeng/render/half_float.h"
+#include "retroeng/render/irradiance_volume.h"
 #include "retroeng/render/lighting.h"
 #include "retroeng/render/material.h"
 #include "retroeng/render/reflection_probe.h"
@@ -33,10 +35,12 @@ using retroeng::Vec4;
 using retroeng::platform::Os;
 using retroeng::render::Caster;
 using retroeng::render::ColourGrade;
+using retroeng::render::IrradianceVolume;
 using retroeng::render::Lighting;
 using retroeng::render::Material;
 using retroeng::render::ReflectionQuality;
 using retroeng::render::Reflections;
+using retroeng::render::ShadowFilter;
 using retroeng::render::ShadowQuality;
 using retroeng::render::ShadowTerminator;
 using retroeng::render::TextureHandle;
@@ -267,6 +271,48 @@ void test_dark_rooms_stay_dark() {
     }
 }
 
+// ---- BounceFloorTests -------------------------------------------------------
+
+/// A 2x2x2 volume (to_bytes' layout): probe 0 valid and dark (a roofed room
+/// no lamp reaches), probe 1 valid and lit, the rest invalid.
+std::shared_ptr<const IrradianceVolume> room_volume(float lit) {
+    constexpr std::size_t header = 36;
+    constexpr std::size_t half = 2;
+    std::vector<std::uint8_t> bytes =
+        IrradianceVolume(Vec3::zero(), 48.0f, 2, 2, 2).to_bytes();
+    const std::size_t valid_at =
+        header + 8 * IrradianceVolume::probe_coefficients * half;
+    bytes[valid_at] = 1;
+    bytes[valid_at + 1] = 1;
+    for (int colour = 0; colour < IrradianceVolume::colours; colour++) {
+        const std::uint16_t value = retroeng::render::half_float::from_float(lit);
+        const std::size_t at =
+            header + (IrradianceVolume::probe_coefficients + colour * 4) * half;
+        bytes[at] = static_cast<std::uint8_t>(value & 0xff);
+        bytes[at + 1] = static_cast<std::uint8_t>(value >> 8);
+    }
+    return std::make_shared<const IrradianceVolume>(
+        IrradianceVolume::from_bytes(bytes.data(), bytes.size()));
+}
+
+// MAP.353: its roofed rooms bake ~0 bounced light, so ENHANCED showed black
+// at any exposure. Interiors get a floor; lit probes and other presets keep
+// the bake.
+void test_interiors_floor_the_bounce() {
+    const auto volume = room_volume(0.035f);
+    const auto floored = LookLighting::floored(volume, LightPreset::Interior);
+    REQUIRE(floored != nullptr);
+    for (int colour = 0; colour < IrradianceVolume::colours; colour++) {
+        CHECK(close(floored->coefficients(0, colour).x,
+                    LookLighting::interior_bounce_floor, 1e-4f));
+        CHECK(close(floored->coefficients(1, colour).x, 0.035f, 1e-4f));
+    }
+    CHECK(!floored->is_valid(2));
+    CHECK(LookLighting::floored(volume, LightPreset::Night) == volume);
+    CHECK(LookLighting::floored(volume, LightPreset::Dusk) == volume);
+    CHECK(LookLighting::floored(nullptr, LightPreset::Interior) == nullptr);
+}
+
 // ---- GroundShadowTests ------------------------------------------------------
 
 // Night maps: the ground's faceted shadow drew dark bands along the cell
@@ -286,6 +332,21 @@ void test_every_preset_fades_the_shadow_terminator() {
     for (const LightPreset preset : presets) {
         CHECK(LookLighting::for_preset(preset, std::nullopt, 8000.0f, 1.0f)
                   .shadow_terminator == ShadowTerminator::Fade);
+    }
+}
+
+// Measured cheaper in ENHANCED: the haze marches 2 lamps, not 4, and the
+// lamps' shadows take one fetch; the sun keeps its own filter.
+void test_lamp_shadow_costs() {
+    for (const LightPreset preset : presets) {
+        const Lighting lighting =
+            LookLighting::for_preset(preset, std::nullopt, 8000.0f, 1.0f);
+        CHECK(lighting.point_shadow_filter == ShadowFilter::Single);
+        CHECK(lighting.shadow_filter == Lighting{}.shadow_filter);
+
+        const auto haze = LookLighting::volumetric_of(
+            preset, Os::Windows, ShadowQuality::High, ParticleLevel::High);
+        CHECK((haze.has_value() && haze->marched_lights == 2));
     }
 }
 
@@ -398,6 +459,10 @@ TEST_CASE("look_g6: test dark rooms stay dark") {
     test_dark_rooms_stay_dark();
 }
 
+TEST_CASE("look_g6: test interiors floor the bounce") {
+    test_interiors_floor_the_bounce();
+}
+
 TEST_CASE("look_g6: test the ground casts the suns shadow") {
     test_the_ground_casts_the_suns_shadow();
 }
@@ -420,6 +485,10 @@ TEST_CASE("look_g6: test far robots outdoors cast no shadow") {
 
 TEST_CASE("look_g6: test reflections need probes") {
     test_reflections_need_probes();
+}
+
+TEST_CASE("look_g6: test lamp shadow costs") {
+    test_lamp_shadow_costs();
 }
 
 }  // TEST_SUITE

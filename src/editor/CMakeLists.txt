@@ -17,6 +17,7 @@ add_library(skynet_edit_core STATIC
     editor_app_ids.cpp
     editor_app_panels.cpp
     editor_app_run.cpp
+    editor_arena.cpp
     editor_asset_host.cpp
     editor_assets.cpp
     editor_audio.cpp
@@ -221,6 +222,9 @@ add_executable(skynet_edit main.cpp)
 # skynet-sdl.exe, as the C# port's SkyNet.Edit builds it.
 set_target_properties(skynet_edit PROPERTIES OUTPUT_NAME skynetedit)
 skynet_gui_exe(skynet_edit)
+# The cache's build, the same as the game's (cmake/commit.cmake).
+target_compile_definitions(skynet_edit PRIVATE
+    SKYNET_FULL_VERSION="${SKYNET_FULL_VERSION}")
 skynet_exe_resources(skynet_edit SkyNetEdit skynetedit.ico)
 target_link_libraries(skynet_edit PRIVATE
     skynet_edit_core skynet_game retroeng_editor retroeng_render

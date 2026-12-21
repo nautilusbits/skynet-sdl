@@ -5,6 +5,67 @@ takes it from there). The C++ port counts 1.9.x until the final release:
 each batch raises the patch number (1.9.1, 1.9.2, … 1.9.10, …). 2.0.0 is
 the first C++ release on GitHub. The C# history is on branch `csharp`.
 
+## 2.0.11
+
+Performance (ENHANCED)
+- Indoor maps skip robots and wrecks in rooms the eye cannot see, and
+  their lamp shadows (MAP.214's corridor: 6 robots drawn instead of 18).
+- Deathmatch: other players and bots cast lamp shadows only where their
+  shadow can fall (7 bots at HIGH shadows: 6k draw calls instead of 27k).
+- Lamp shadows cost less (RetroEng 1.1.2).
+
+Fixes
+- IMPROVED AI: hover tanks fly at the soldier and fight (#113); MAP.280's
+  hung above the roofs. Beside other robots they fire the gun without a
+  blast.
+- The HK turns with the mouse at any frame rate (#110).
+- CROUCH in the air no longer stops a jump; Tech Noir's gallery stairs
+  (MAP.239) can be climbed (#107).
+- Movies made of raw frames play, as the Russian Future Shock's intro
+  (#109).
+- Deathmatch: the heartbeat no longer sounds at full health.
+
+Editor
+- With View > Markers on, an arena's jeeps and HKs stand on their
+  markers and a player model on every start point.
+
+Debug overlay
+- Draw calls and triangles are listed by scene, shadows, canvas and post.
+
+Engine
+- RetroEng 1.1.2.
+
+## 2.0.10
+
+Fixes
+- The first start of another version deletes the old generated cache and
+  makes it again (#112). Reflections kept the light of the version that
+  captured them. Settings, saves and the editor's autosaves stay.
+
+## 2.0.9
+
+Performance (ENHANCED)
+- Shadows cost less: at most 4 lamps cast shadows in an interior, lamp
+  shadows use a cheaper filter, and the sun's and moon's shadows are kept
+  while you walk or turn (MAP.230 at 1080p: 8.1 to 6.9 ms a frame while
+  walking).
+- The volumetric haze and ambient occlusion are drawn at a lower
+  resolution; the night sky takes 4.3k triangles instead of 32.8k.
+
+Fixes
+- ENHANCED: small ruined interiors are no longer almost black; every
+  interior keeps a little bounced light (Future Shock MAP.353).
+- ENHANCED: the water's edges no longer break into big blocks at high
+  resolutions, and objects above the water keep clean outlines.
+- Fullscreen on Windows no longer shows the taskbar.
+
+Console
+- `renderer view normal|wireframe|unlit` draws the scene as wires or
+  without lighting (not saved).
+
+Engine
+- RetroEng 1.1.1.
+
 ## 2.0.8
 
 Fixes

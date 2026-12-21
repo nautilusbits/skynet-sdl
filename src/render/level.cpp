@@ -1244,6 +1244,13 @@ void Level::build_night_sky() {
     night_added_.shading = Shading::Unlit;
     night_added_.unfogged = true;
 
+    // The stars and the moon are textured quads: their soft dot and disc are
+    // texels, so a star is 2 triangles and the moon 2.
+    night_star_material_ = night_added_;
+    night_star_material_.texture = night_image(StarrySky::star_dot_image(),
+                                               StarrySky::star_dot_side);
+    night_star_material_.palette = palette_;
+
     // The moon's near side (the LRO grey); without it an even grey.
     const std::vector<std::uint8_t> grey = enhanced::moon_near_side();
     const std::vector<std::uint8_t>* albedo = grey.empty() ? nullptr : &grey;
@@ -1252,10 +1259,15 @@ void Level::build_night_sky() {
             ? 0
             : static_cast<int>(std::lround(std::sqrt(
                   static_cast<double>(albedo->size()))));
-    const enhanced::MoonMesh moon =
-        StarrySky::moon_mesh(look, albedo, side);
+    night_moon_material_ = night_added_;
+    night_moon_material_.texture =
+        night_image(StarrySky::moon_image(look, albedo, side),
+                    StarrySky::moon_image_side);
+    night_moon_material_.palette = palette_;
+
+    const enhanced::MoonMesh moon = StarrySky::moon_mesh();
     moon_places_ = moon.places;
-    moon_colours_ = moon.colours;
+    moon_uvs_ = moon.uvs;
     night_moon_way_ = moon_drawn_;
     const std::vector<Vertex> vertices = night_moon_vertices(night_moon_way_);
     night_moon_ = renderer_->create_mesh(
@@ -1286,7 +1298,7 @@ void Level::draw_night_sky(const LevelFrame& frame, float pixel_angle) {
 
     renderer_->draw(night_star_mesh_, 0,
                     static_cast<int>(night_star_indices_.size()),
-                    night_added_);
+                    night_star_material_);
 
     const Vec3 way = frame.moon_way ? *frame.moon_way : moon_direction();
     if (way != night_moon_way_) {
@@ -1299,7 +1311,20 @@ void Level::draw_night_sky(const LevelFrame& frame, float pixel_angle) {
 
     renderer_->draw(night_moon_, 0,
                     static_cast<int>(night_moon_indices_.size()),
-                    night_added_);
+                    night_moon_material_);
+}
+
+TextureHandle Level::night_image(const std::vector<std::uint8_t>& rgba,
+                                 int side) {
+    // A 1 x 1 index texture (index 1: not see-through) given the image as its
+    // HD colour texture, which the enhanced look samples filtered.
+    const std::uint8_t index = 1;
+    const TextureHandle texture =
+        renderer_->create_index_texture(1, 1, &index, 1);
+    renderer_->replace_texture(texture, side, side, rgba.data(), rgba.size(),
+                               nullptr, 0,
+                               retroeng::render::HdPixels::Released);
+    return texture;
 }
 
 std::vector<Vertex> Level::night_moon_vertices(const Vec3& d) const {
@@ -1314,7 +1339,7 @@ std::vector<Vertex> Level::night_moon_vertices(const Vec3& d) const {
     for (std::size_t i = 0; i < vertices.size(); ++i) {
         const Vec2 p = moon_places_[i];
         vertices[i] = Vertex{c + right * (p.x * w) + up * (p.y * h),
-                             Vec2::zero(), moon_colours_[i]};
+                             moon_uvs_[i], 0xffffffffu};
     }
     return vertices;
 }
@@ -1799,16 +1824,9 @@ void Level::draw_water(const LevelFrame& frame) {
     const Plane plane{Vec3{0.0f, 1.0f, 0.0f}, -*frame.water_surface};
     const int step = static_cast<int>(frame.clock_ms * water_shimmer_steps / 1000);
     if (renderer_->lighting()) {
-        // c' = (1 - alpha)*c + alpha*C: the blend form of the fit.
-        const Vec4 look = water_look_->surface;
-        const Vec3 colour{look.x, look.y, look.z};
-        PlaneGrade grade;
-        grade.plane = plane;
-        grade.scale = Vec3{1.0f - look.w, 1.0f - look.w, 1.0f - look.w};
-        grade.offset = colour * look.w;
-        grade.shimmer_lines = water_shimmer_lines;
-        grade.step = step;
-        renderer_->set_plane_grade(grade);
+        renderer_->set_plane_grade(
+            water_grade(water_look_->surface, *frame.water_surface, step,
+                        renderer_->target().height));
     } else if (!water_table_.is_none()) {
         PlaneRemap remap;
         remap.plane = plane;
@@ -1817,6 +1835,23 @@ void Level::draw_water(const LevelFrame& frame) {
         remap.step = step;
         renderer_->set_plane_remap(remap);
     }
+}
+
+PlaneGrade Level::water_grade(const Vec4& look, float surface, int step,
+                              int frame_lines) {
+    // c' = (1 - alpha)*c + alpha*C: the blend form of the fit.
+    const Vec3 colour{look.x, look.y, look.z};
+    PlaneGrade grade;
+    grade.plane = Plane{Vec3{0.0f, 1.0f, 0.0f}, -surface};
+    grade.scale = Vec3{1.0f - look.w, 1.0f - look.w, 1.0f - look.w};
+    grade.offset = colour * look.w;
+    // The shimmer in frame pixels: DOS's 200 lines read 7 px aside at 1440
+    // and drag walls into the water in blocks; 4 px keeps a visible ripple
+    // with a fine jagged fringe.
+    grade.shimmer_lines =
+        std::max(water_shimmer_lines, frame_lines / water_ripple_px);
+    grade.step = step;
+    return grade;
 }
 
 void Level::draw_underwater() {
@@ -1898,6 +1933,8 @@ std::vector<Material> Level::materials() const {
     }
     if (!night_moon_.is_none()) {
         result.push_back(night_added_);
+        result.push_back(night_star_material_);
+        result.push_back(night_moon_material_);
     }
     return result;
 }

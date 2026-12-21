@@ -15,9 +15,10 @@ using retroeng::render::ShadowRole;
 namespace {
 
 constexpr int high_slots = 16;
-/// An interior's High: its lamps crowd a corridor, and every slot's map is
-/// drawn again when a blast takes it (a mid GPU's frame).
-constexpr int high_interior_slots = 8;
+/// An interior's High and Low: its lamps crowd a corridor, and each shadowed
+/// one costs every wall pixel in its reach a lookup (MAP.231 at 3440x1440:
+/// 8 lamps 11.5 ms a frame, 4 lamps 9.9 ms); the rest light unshadowed.
+constexpr int interior_slots = 4;
 constexpr int low_slots = 8;
 constexpr float never = -std::numeric_limits<float>::infinity();
 
@@ -36,9 +37,13 @@ LampShadows::LampShadows(int cap)
 int LampShadows::slots_for(ShadowQuality quality, Site site) {
     int slots = 0;
     if (quality == ShadowQuality::High) {
-        slots = site == Site::Interior ? high_interior_slots : high_slots;
+        slots = high_slots;
     } else if (quality == ShadowQuality::Low) {
         slots = low_slots;
+    }
+
+    if (site == Site::Interior) {
+        slots = std::min(slots, interior_slots);
     }
 
     const bool phone = retroeng::platform::os_info::current() ==

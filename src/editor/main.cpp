@@ -49,8 +49,10 @@
 #include "editor/splash_screen.h"
 #include "formats/game_data.h"
 #include "settings/menu_settings.h"
+#include "storage/cache_version.h"
 #include "storage/data_dialogs.h"
 #include "storage/data_root.h"
+#include "storage/user_folder.h"
 #include "world/baking/block_store.h"
 #include "ui/menu/title_art.h"
 #include "assets/mods/mod_content.h"
@@ -303,6 +305,10 @@ int main(int argc, char** argv) {
             retroeng::Log::info("Edit", "No SkyNET folder picked: quitting");
             return 0;
         }
+        // Another build's cache goes before anything reads it.
+        skynet::storage::CacheVersion::refresh(
+            skynet::storage::cache_folder(), SKYNET_FULL_VERSION);
+
         std::unique_ptr<skynet::formats::GameData> data =
             found.data_dir.empty()
                 ? nullptr

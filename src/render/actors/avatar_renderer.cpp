@@ -270,9 +270,10 @@ void AvatarRenderer::draw_model(const enemies::EnemyModelInfo& model,
         if (shade) {
             material.shade = shade;
         }
-        renderer_.draw(built->mesh(), part.first, part.count, material,
-                       part.texture ? part.texture->frame_at(now_ms) : 0,
-                       world);
+        // With the part's box: a pass that cannot see it (a far lamp's
+        // shadow face) skips the draw.
+        built->draw(renderer_, part, material,
+                    part.texture ? part.texture->frame_at(now_ms) : 0, world);
     }
 }
 

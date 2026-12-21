@@ -935,9 +935,13 @@ float Enemy::lift(float dt, float speed, bool see,
         // by its shape (0x1375e6): high over him its aim gate shuts (#82). It
         // dodges up from there every other strafe. Without a token too: it
         // fires on its wait draws there; high up it never did (#91). Over him
-        // it stays to claw him: the dodge took it out of reach (#95).
+        // it stays to claw him: the dodge took it out of reach (#95). Nor does
+        // one with its guns on mounts dodge (the hover tank): they cannot dip
+        // to him from up there.
         const bool over = flat(player - position_).length() <= radius_;
-        const float dodge = strafe_ > 0 || over ? 0.0f : hover_dodge;
+        const bool mounted = root_->fire() == nullptr;
+        const float dodge =
+            strafe_ > 0 || over || mounted ? 0.0f : hover_dodge;
         const float want =
             player.y + static_cast<float>(type_->shape_height.value_or(0)) + dodge;
         return std::clamp(want - position_.y, -flyer_sink_speed * dt,
@@ -978,6 +982,35 @@ bool Enemy::slide(const retroeng::physics::SphereBody& hull,
 }
 
 // ------------------------------------------------------------------ fire
+
+// A hover tank fires its missiles point blank in DOS and dies of them, as do
+// the robots round him (150 hit points, a blast of 250): its laser goes on
+// alone there.
+bool Enemy::hurts_robots(const formats::AisFire& fire,
+                         const retroeng::Vec3& aim) const {
+    const float strength = ctx_->blast_strength(fire.ammo);
+    const bool choice = std::any_of(
+        segments_.begin(), segments_.end(), [this](const EnemyPart* p) {
+            return !p->gone && p->fire() != nullptr &&
+                   ctx_->blast_strength(p->fire()->ammo) <= 0.0f;
+        });
+    if (strength <= 0.0f || !choice) {
+        return false;
+    }
+
+    // Each may close in while the shot flies.
+    const float speed = std::max(std::fabs(static_cast<float>(fire.speed)), 1.0f);
+    const float flight = retroeng::distance(centre(), aim) / speed;
+    const float reach = Blast::reach(strength) + Blast::step_back;
+    const auto& all = ctx_->all();
+    return std::any_of(
+        all.begin(), all.end(), [&aim, flight, reach](const auto& robot) {
+            return robot->alive() &&
+                   retroeng::distance(robot->centre(), aim) <=
+                       reach + robot->body_size_ * 0.5f +
+                           robot->move_speed_ * flight;
+        });
+}
 
 bool Enemy::clear_shot(const EnemyPart& part, const retroeng::Vec3& start,
                        const retroeng::Vec3& aim,

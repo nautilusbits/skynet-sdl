@@ -83,6 +83,7 @@ class AudioCapture;
 class AudioDevice;
 }  // namespace retroeng::audio
 namespace retroeng::commands {
+class CommandArgs;
 class CommandHistory;
 class CommandRegistry;
 class DevConsole;
@@ -283,6 +284,8 @@ private:
     void register_view_commands();
     void register_hud_commands();
     void register_style_commands();
+    /// `renderer view`: sets or reports the renderer's debug view.
+    std::string view_command(const retroeng::commands::CommandArgs& args);
     void register_music_command();
     void register_text_commands();
     void register_stats_command();

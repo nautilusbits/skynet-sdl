@@ -19,6 +19,7 @@
 #include "net/dm_game.h"
 #include "render/actors/enemy_renderer.h"
 #include "render/enhanced/enhanced_effects.h"
+#include "render/enhanced/look_lighting.h"
 #include "render/level.h"
 #include "render/weapons/view_model.h"
 #include "render/weapons/weapon_renderer.h"
@@ -72,7 +73,11 @@ void AppHost::enter_level() {
     level_->set_floors(&game.world());
     // G6: the map's baked bounced light, baked now at a first ENHANCED load
     // (irradiance_loader.cpp).
-    level_->set_irradiance(irradiance_.load(*level_, data_, settings_.look));
+    // Interiors' roofed rooms get a floor (LookLighting::floored).
+    level_->set_irradiance(enhanced::LookLighting::floored(
+        irradiance_.load(*level_, data_, settings_.look),
+        enhanced::LookLighting::preset_of(level_->number(),
+                                          level_->outdoor())));
     loading_.stage("Building the robots...", 1.0f / 3.0f, ms_since(clock));
     {
         const auto robots = Prof::zone(AppZones::robot_meshes);

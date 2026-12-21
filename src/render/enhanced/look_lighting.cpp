@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <vector>
 
+#include "retroeng/render/half_float.h"
 #include "retroeng/render/srgb.h"
 #include "formats/model3d.h"
 #include "formats/palette.h"
@@ -21,6 +24,8 @@ namespace skynet::enhanced {
 using retroeng::Vec2;
 using retroeng::platform::Os;
 using retroeng::render::AutoExposure;
+using retroeng::render::IrradianceVolume;
+namespace half_float = retroeng::render::half_float;
 using retroeng::render::Lighting;
 using retroeng::render::Reflections;
 using retroeng::render::ShadowQuality;
@@ -48,6 +53,11 @@ int wrap(int value, int size) { return ((value % size) + size) % size; }
 /// The auto exposure's gain range, the same for every preset.
 constexpr float exposure_min = 0.25f;
 constexpr float exposure_max = 1.25f;
+
+/// IrradianceVolume::to_bytes: the header's bytes ("REIV", version,
+/// reserved, origin, spacing, sizes), then a colour's 4 half floats each.
+constexpr std::size_t volume_header = 36;
+constexpr std::size_t coefficients_a_colour = 4;
 
 AutoExposure exposure_at(float key) {
     AutoExposure exposure;
@@ -174,6 +184,9 @@ retroeng::render::Lighting LookLighting::for_preset(
     lighting.point_shadow_fade = LampShadows::fade_seconds;
     lighting.point_shadow_hold =
         flash_slots > 0 ? LampShadows::flash_hold_seconds : 0.0f;
+    // The lamps' maps are read for every lit pixel in reach: one fetch
+    // (measured a win); the sun keeps shadow_filter's.
+    lighting.point_shadow_filter = retroeng::render::ShadowFilter::Single;
     lighting.up = Vec3::unit_y();
     lighting.exposure = exposure * exposure_mood;
     // The modern film look: AgX, the exposure adapting to the scene, the
@@ -251,6 +264,40 @@ float LookLighting::bounce_of(LightPreset preset) {
     return interior_bounce;
 }
 
+std::shared_ptr<const IrradianceVolume> LookLighting::floored(
+    std::shared_ptr<const IrradianceVolume> volume, LightPreset preset) {
+    if (volume == nullptr || preset != LightPreset::Interior) {
+        return volume;
+    }
+
+    // The coefficients are private: edited in the saved form (to_bytes'
+    // layout), each valid probe's constant terms raised to the floor.
+    std::vector<std::uint8_t> bytes = volume->to_bytes();
+    const std::uint16_t floor = half_float::from_float(interior_bounce_floor);
+    const int probes = volume->probe_count();
+    for (int probe = 0; probe < probes; probe++) {
+        if (!volume->is_valid(probe)) {
+            continue;
+        }
+
+        for (int colour = 0; colour < IrradianceVolume::colours; colour++) {
+            if (volume->coefficients(probe, colour).x >= interior_bounce_floor) {
+                continue;
+            }
+            const std::size_t at =
+                volume_header +
+                (static_cast<std::size_t>(probe) *
+                     IrradianceVolume::probe_coefficients +
+                 static_cast<std::size_t>(colour) * coefficients_a_colour) *
+                    sizeof(std::uint16_t);
+            bytes[at] = static_cast<std::uint8_t>(floor & 0xff);
+            bytes[at + 1] = static_cast<std::uint8_t>(floor >> 8);
+        }
+    }
+    return std::make_shared<const IrradianceVolume>(
+        IrradianceVolume::from_bytes(bytes.data(), bytes.size()));
+}
+
 const AutoExposure& LookLighting::exposure_of(LightPreset preset) {
     static const AutoExposure night = exposure_at(0.017f);
     static const AutoExposure dusk = exposure_at(0.0375f);
@@ -296,6 +343,8 @@ std::optional<VolumetricLight> LookLighting::volumetric_of(
     const bool cheap = os == Os::Android || shadows == ShadowQuality::Off ||
                        particles == ParticleLevel::Low;
     light.quality = cheap ? VolumetricQuality::Low : VolumetricQuality::High;
+    // The 2 best lamps' shafts, the rest unshadowed: measured a win over 4.
+    light.marched_lights = marched_lamps;
     return light;
 }
 

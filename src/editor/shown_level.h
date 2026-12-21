@@ -24,6 +24,7 @@ class Level;
 namespace skynet::editor {
 
 class EditorPrefs;
+class EditorArena;
 class EditorRobots;
 class EditorSession;
 class EditorWindow;
@@ -106,6 +107,8 @@ private:
     /// The shown level's robots, as the game stands them (View > Robots);
     /// null: hidden.
     std::unique_ptr<EditorRobots> robots_;
+    /// The jeeps, HKs and players on the shown level's deathmatch markers.
+    std::unique_ptr<EditorArena> arena_;
     /// The FLAT look's solids; null in the textured looks.
     std::unique_ptr<FlatLevel> flat_;
 };

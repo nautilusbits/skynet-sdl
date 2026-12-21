@@ -15,6 +15,8 @@
 // NAME.robot.glb replaces the whole robot (RobotReplacement); else a segment
 // whose model a mod replaces is drawn as the replacement for its frame
 // (ReplacedModels), at the segment's transform. Hit spheres and AI stay DOS's.
+// Indoors a robot or wreck no eye can see, nor its shadow, is skipped
+// (the map's CellPvs through PvsView).
 
 #include <cstdint>
 #include <map>
@@ -35,6 +37,7 @@
 #include "core/look.h"
 #include "assets/model_mesh.h"
 #include "assets/mods/replacement_mesh.h"
+#include "world/visibility/pvs_view.h"
 
 namespace retroeng {
 class AnimatedInstance;
@@ -90,6 +93,9 @@ public:
     /// shared with the renderer) and each robot's path ahead.
     std::shared_ptr<const std::vector<retroeng::render::Vertex>> nav_outline;
     std::vector<retroeng::render::Vertex> nav_paths;
+
+    /// The indoor map's cell PVS (null: every robot drawn).
+    std::shared_ptr<const visibility::CellPvs> pvs;
 
     /// The next pooled shot.
     enemies::RobotShot& next();
@@ -185,6 +191,9 @@ private:
                     const retroeng::render::Bounds& bounds,
                     std::optional<int> shade, std::int64_t now_ms,
                     Skipped skipped, const retroeng::Vec3& at);
+    /// Points the culling at this frame's eye (the level's view).
+    void look_from_eye(const RobotFrame& frame);
+
     /// Whether a robot or a wreck at `at` casts no shadow this frame: the
     /// enhanced look's outdoor maps, past robot_shadow_reach from the eye.
     bool shadowless_at(const retroeng::Vec3& at) const;
@@ -210,6 +219,8 @@ private:
     /// The frame draw(Robots&, ...) captures into (a draw on the simulation's
     /// thread).
     RobotFrame frame_;
+    /// This frame's culling (look_from_eye).
+    visibility::PvsView view_;
 };
 
 }  // namespace skynet::actors

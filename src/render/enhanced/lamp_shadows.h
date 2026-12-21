@@ -53,9 +53,9 @@ public:
     explicit LampShadows(
         int cap = retroeng::render::Lighting::most_point_shadows);
 
-    /// The engine's shadowed point lights for SHADOWS: High 16 outdoors and 8
-    /// in an interior, Low 8 (a phone half; each slot costs 1.5 MB at Low,
-    /// 6 MB at High, its still map as much again).
+    /// The engine's shadowed point lights for SHADOWS: High 16 outdoors, Low
+    /// 8, at most 4 in an interior (a phone half; each slot costs 1.5 MB at
+    /// Low, 6 MB at High, its still map as much again).
     static int slots_for(retroeng::render::ShadowQuality quality, Site site);
 
     /// The engine's slots kept for the soldier's flash

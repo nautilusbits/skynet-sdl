@@ -46,6 +46,7 @@
 #include "gameplay/player/player_start.h"
 #include "net/dm_game.h"
 #include "render/enhanced/enhanced_effects.h"
+#include "ui/devtools/game_lines.h"
 #include "ui/hud/dm_hud.h"
 #include "ui/hud/dos_hud.h"
 #include "ui/menu/detail_guess.h"
@@ -656,6 +657,7 @@ void AppHost::log_exit() {
                   frame_times_.steady_ms(),
                   renderer_->present_milliseconds());
     Log::info("App", summary);
+    Log::info("App", devtools::GameLines::passes(stats));
 
     // --frames' real rate: the frames presented over the later half (split
     // mode builds and presents apart from the frames caught).

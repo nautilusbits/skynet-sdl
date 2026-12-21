@@ -251,22 +251,22 @@ void test_the_lighting_asks_the_engine_for_the_same_slots() {
     CHECK(lighting.point_shadow_fade > 0.0f);
 }
 
-// An interior's High shadows at most 8 lamps, half an outdoor map's (each
-// slot's map is drawn again when a blast takes it); Low and Off alike; the
-// flash keeps its own slot either way.
+// An interior's High shadows at most 4 lamps, a quarter of an outdoor map's:
+// each shadowed lamp costs every wall pixel in its reach a lookup (MAP.231's
+// corridor at 3440x1440: 8 lamps 11.5 ms a frame, 4 lamps 9.9 ms, the look
+// alike). Low shadows no more lamps there than High; the flash keeps its own
+// slot either way.
 void test_an_interior_shadows_fewer_lamps_at_high() {
-    constexpr int interior_high_cap = 8;
+    constexpr int interior_high_cap = 4;
     const int inside = LampShadows::slots_for(ShadowQuality::High,
                                               Site::Interior);
     const int outside = LampShadows::slots_for(ShadowQuality::High,
                                                Site::Outdoor);
     CHECK((inside > 0 && inside <= interior_high_cap));
-    CHECK_EQ(outside / 2, inside);
-    for (const ShadowQuality quality :
-         {ShadowQuality::Low, ShadowQuality::Off}) {
-        CHECK_EQ(LampShadows::slots_for(quality, Site::Outdoor),
-                 LampShadows::slots_for(quality, Site::Interior));
-    }
+    CHECK_EQ(outside / 4, inside);
+    CHECK(LampShadows::slots_for(ShadowQuality::Low, Site::Interior) <=
+          inside);
+    CHECK_EQ(0, LampShadows::slots_for(ShadowQuality::Off, Site::Interior));
 
     const int flash = LampShadows::flash_slots_for(ShadowQuality::High);
     CHECK_EQ(inside + flash,
@@ -278,7 +278,7 @@ void test_an_interior_shadows_fewer_lamps_at_high() {
                                       9000.0f, 1.0f, ShadowQuality::High)
                  .point_shadow_count);
 
-    // The interior's lamps fill its slots, no more.
+    // The interior's nearest lamps fill its slots, no more.
     std::vector<PointLight> many;
     for (int i = 1; i <= 40; ++i) {
         many.push_back(lamp(static_cast<float>(i) * 50.0f));
@@ -286,7 +286,13 @@ void test_an_interior_shadows_fewer_lamps_at_high() {
     LampShadows shadows;
     shadows.mark(many, 0, static_cast<int>(many.size()), Vec3{}, 0.0f,
                  ShadowQuality::High, Site::Interior);
-    CHECK_EQ(static_cast<std::size_t>(inside), shadowed(many).size());
+    std::vector<float> nearest;
+    for (int i = 1; i <= inside; ++i) {
+        nearest.push_back(static_cast<float>(i) * 50.0f);
+    }
+    std::vector<float> xs = shadowed(many);
+    std::sort(xs.begin(), xs.end());
+    CHECK(xs == nearest);
 }
 
 // GitHub #61: High keeps one slot past the lamps' for the soldier's flash (it

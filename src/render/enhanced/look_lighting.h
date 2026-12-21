@@ -19,6 +19,7 @@
 // settings) is the C# For(Level, MenuSettings).
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -115,6 +116,19 @@ public:
     /// The preset's interior_bounce, night_bounce or dusk_bounce.
     static float bounce_of(LightPreset preset);
 
+    /// An interior's baked bounced light at least this (each colour's
+    /// constant term, before irradiance_scale). A roofed room no lamp
+    /// reaches bakes ~0.0005 against ~0.035 in lit ones (Future Shock
+    /// MAP.353): black ambient shows nothing at any exposure, and a higher
+    /// exposure cap would brighten lit rooms too.
+    static constexpr float interior_bounce_floor = 0.03f;
+
+    /// `volume` with its valid probes raised to interior_bounce_floor in an
+    /// interior; other presets and null as given.
+    static std::shared_ptr<const retroeng::render::IrradianceVolume> floored(
+        std::shared_ptr<const retroeng::render::IrradianceVolume> volume,
+        LightPreset preset);
+
     /// The preset's auto exposure (AgX curve): the scene's log-mean luminance
     /// taken to key, the gain kept in min..max. The keys sit far below mid
     /// grey (0.18): the art is dark and the look moody; a key of 0.18 would
@@ -141,6 +155,9 @@ public:
 
     /// The preset's lit haze.
     static Haze haze_of(LightPreset preset);
+
+    /// The shadowed lamps the haze marches (VolumetricLight::marched_lights).
+    static constexpr int marched_lamps = 2;
 
     /// The preset's lit haze on `os`, by PARTICLES: none Off; the unshadowed
     /// closed form (Low, quarter resolution) at Low, on phones or without

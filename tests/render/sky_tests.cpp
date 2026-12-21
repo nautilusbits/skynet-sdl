@@ -259,19 +259,25 @@ TEST_CASE("sky: all") {
         CHECK_EQ(static_cast<std::size_t>(2), StarrySky::stars(none, dos).size());
     }
 
-    // The star mesh is soft dots a pixel scale across.
+    // The star mesh is a quad a star, a pixel scale across, over the soft dot.
     {
         const std::vector<skynet::enhanced::NightStar> stars =
             StarrySky::stars(night, {});
         const StarrySky::StarMesh mesh = StarrySky::star_mesh(stars, 1000.0f, 2.0f);
-        CHECK_EQ(stars.size() * static_cast<std::size_t>(StarrySky::star_rim + 1),
+        CHECK_EQ(stars.size() * static_cast<std::size_t>(StarrySky::star_corners),
                  mesh.vertices.size());
-        CHECK_EQ(stars.size() * static_cast<std::size_t>(StarrySky::star_rim) * 3,
-                 mesh.indices.size());
-        const float rim = (mesh.vertices[1].position - mesh.vertices[0].position)
-                              .length();
-        CHECK(std::abs(rim - 2.0f * stars[0].pixels) < 1e-3f);
-        CHECK_EQ(0u, mesh.vertices[1].colour >> 24);  // the rim: no light
+        CHECK_EQ(stars.size() * 6, mesh.indices.size());
+        const float side = (mesh.vertices[1].position - mesh.vertices[0].position)
+                               .length();
+        CHECK(std::abs(side - 2.0f * 2.0f * stars[0].pixels) < 1e-3f);
+        CHECK(mesh.vertices[2].uv == Vec2{1.0f, 0.0f});
+
+        // The dot: bright in the middle, black at the corners.
+        const std::vector<std::uint8_t> dot = StarrySky::star_dot_image();
+        const int n = StarrySky::star_dot_side;
+        CHECK_EQ(static_cast<std::size_t>(n * n * 4), dot.size());
+        CHECK(dot[static_cast<std::size_t>((n / 2) * n + n / 2) * 4] > 230);
+        CHECK_EQ(0, dot[0]);
     }
 
     // The band is dark under the horizon.
@@ -308,22 +314,42 @@ TEST_CASE("sky: all") {
               StarrySky::moon_light(&bright, 2, Vec2::zero()).x);
     }
 
-    // The moon mesh is the disc, then a fading halo.
+    // The moon is one quad out to the halo's reach over its image: the disc,
+    // then a fading halo, black at the edge.
     {
-        const skynet::enhanced::MoonMesh mesh =
-            StarrySky::moon_mesh(night, nullptr, 0);
-        const int rings = StarrySky::moon_rings + StarrySky::halo_rings;
-        CHECK_EQ(static_cast<std::size_t>(1 + rings * StarrySky::moon_segments),
-                 mesh.places.size());
-        CHECK_EQ(mesh.places.size(), mesh.colours.size());
-        bool in_range = true;
-        for (std::uint16_t i : mesh.indices) {
-            in_range = in_range && i < mesh.places.size();
-        }
-        CHECK(in_range);
-        CHECK(std::abs(mesh.places.back().length() - StarrySky::halo_reach) <
-              1e-3f);
-        CHECK_EQ(0u, mesh.colours.back() & 0xffffffu);  // the halo's edge
+        const skynet::enhanced::MoonMesh mesh = StarrySky::moon_mesh();
+        CHECK_EQ(static_cast<std::size_t>(4), mesh.places.size());
+        CHECK_EQ(mesh.places.size(), mesh.uvs.size());
+        CHECK_EQ(static_cast<std::size_t>(6), mesh.indices.size());
+        CHECK(std::abs(mesh.places[2].x - StarrySky::halo_reach) < 1e-6f);
+
+        const std::vector<std::uint8_t> image =
+            StarrySky::moon_image(night, nullptr, 0);
+        const int n = StarrySky::moon_image_side;
+        CHECK_EQ(static_cast<std::size_t>(n * n * 4), image.size());
+        const auto at = [&image, n](int x, int y) {
+            return image[static_cast<std::size_t>(y * n + x) * 4];
+        };
+        const int rim = static_cast<int>(static_cast<float>(n) * 0.5f *
+                                         (1.0f + 1.0f / StarrySky::halo_reach));
+        CHECK(at(n / 2, n / 2) > at(rim + 2, n / 2));  // disc over halo
+        CHECK(at(rim + 2, n / 2) > 0);                 // the halo
+        CHECK_EQ(0, at(0, n / 2));                     // the halo's edge
+        CHECK_EQ(0, at(0, 0));
+    }
+
+    // The night's meshes stay cheap: drawn unculled every frame (DOS's sky is
+    // 514 triangles; the dense meshes were 32.8k).
+    {
+        std::vector<std::pair<Vec3, Vec3>> dos(256, {Vec3::unit_y(), Vec3::one()});
+        const std::vector<skynet::enhanced::NightStar> stars =
+            StarrySky::stars(night, dos);
+        const std::size_t triangles =
+            (StarrySky::star_mesh(stars, 1000.0f, 1.0f).indices.size() +
+             StarrySky::band_mesh(night, 1000.0f).indices.size() +
+             StarrySky::moon_mesh().indices.size()) /
+            3;
+        CHECK(triangles <= static_cast<std::size_t>(4500));
     }
 
     // The deck is lit on the moon's side; none without cover.

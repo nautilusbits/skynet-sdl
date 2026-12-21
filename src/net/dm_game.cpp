@@ -88,6 +88,7 @@ void DmGame::hook_session() {
 void DmGame::unhook_session() {
     session_.weapons().shot = nullptr;
     session_.soldier().remote = nullptr;
+    session_.soldier().full_health = campaign::Soldier::max_health;
     session_.deathmatch_hooks.use = nullptr;
     session_.deathmatch_hooks.block = nullptr;
     ride_.release();
@@ -553,6 +554,7 @@ void DmGame::local_respawned(const DmSpawn& spawn) {
     player.velocity = Vec3{};
     const DmClass cls = local_class();
     session_.soldier().health = DmProtocol::dos_health;
+    session_.soldier().full_health = DmProtocol::dos_health;
     session_.soldier().armour = 0.0f;
     player.class_speed = DmProtocol::speed_factor(cls, settings().classes);
     // DOS's network game does not bob the view.

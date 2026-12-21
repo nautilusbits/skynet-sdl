@@ -8,6 +8,7 @@
 
 #include "retroeng/core/math.h"
 #include "retroeng/core/overlay_text.h"
+#include "retroeng/render/view.h"
 
 #include "ui/devtools/game_lines.h"
 #include "ui/devtools/objective_pointer.h"
@@ -87,6 +88,17 @@ void game_lines_tests() {
     CHECK_EQ(std::string("robots 12 alive, 3 dead, 2 waiting; path vehicles "
                          "1 moving, 0 finished of 3"),
              GameLines::robots(robots));
+
+    // The frame's draws by pass group: what the scene costs apart from
+    // shadows and the HUD.
+    retroeng::render::RenderStats stats;
+    stats.scene = {120, 7000};
+    stats.shadows = {300, 21000};
+    stats.canvas = {40, 1800};
+    stats.post = {6, 12};
+    CHECK_EQ(std::string("draws/triangles: scene 120/7000, shadows "
+                         "300/21000, HUD 40/1800, post 6/12"),
+             GameLines::passes(stats));
 
     CHECK_EQ(std::size_t{1}, GameLines::objectives(ObjectiveReport::none()).size());
     CHECK_EQ(std::string("no mission"),

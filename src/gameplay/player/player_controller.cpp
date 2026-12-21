@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "core/view_matrix.h"
 #include "world/collision/finite_push.h"
@@ -21,7 +22,10 @@ PlayerController::PlayerController(CollisionWorld& world,
                                    const SphereBody* body)
     : world_(&world),
       body_(body != nullptr ? *body
-                            : SphereBody::stack(body_radius, body_height, 3)) {}
+                            : SphereBody::stack(body_radius, body_height, 3)),
+      stair_body_(body != nullptr
+                      ? *body
+                      : SphereBody::stack(body_radius, stair_body_height, 3)) {}
 
 bool PlayerController::wading() const {
     return water_surface.has_value() &&
@@ -132,8 +136,12 @@ void PlayerController::step(const retroeng::TickInput& tick, float seconds,
     str = std::clamp(str + tick.move_x, -1.0f, 1.0f);
 
     const bool crouch = !noclip && held(tick, a.crouch);
-    eye = move_toward(eye, crouch ? crouch_eye : eye_height,
-                      crouch_rate * seconds);
+    if (!crouch) {
+        eye = move_toward(eye, eye_height, crouch_rate * seconds);
+    } else if (on_ground()) {
+        // 0x12bf5d: he goes down only with his feet on the ground.
+        eye = move_toward(eye, crouch_eye, crouch_rate * seconds);
+    }
 
     // 0x12ae00: crouching or rising, every speed is zeroed.
     if (!noclip && eye != eye_height) {
@@ -149,6 +157,19 @@ void PlayerController::step(const retroeng::TickInput& tick, float seconds,
     } else {
         walk(seconds, fwd, str, run, held(tick, a.jump));
     }
+}
+
+bool PlayerController::on_ground() const {
+    if (on_floor_) {
+        return true;
+    }
+
+    // Not yet landed on a floor he is in the air: crouching there would take
+    // the landing away.
+    Hit hit;
+    return velocity.y <= 0.0f &&
+           world_->ground_probe(body_, position, ground_touch, hit) &&
+           hit.normal.y < floor_min_y;
 }
 
 void PlayerController::push(const Vec3& speed) {
@@ -237,6 +258,14 @@ void PlayerController::walk(float dt, float fwd, float str, bool run,
 
     // A blast's shove rides on the legs' speed for the move only.
     velocity = Vec3{h.x + shove_.x, vy, h.z + shove_.z};
+    // Still under the slab edge he passed on a stair: the low body until the
+    // full one is free again.
+    const bool low = foot == FootRules::Dos &&
+                     world_->overlaps(body_, position, low_slack) &&
+                     !world_->overlaps(stair_body_, position, low_slack);
+    if (low) {
+        std::swap(body_, stair_body_);
+    }
     position += collision::finite_push(*world_, body_, position, skin);
     const Vec3 before = position;
     const bool on_floor_before = on_floor_;
@@ -263,8 +292,60 @@ void PlayerController::walk(float dt, float fwd, float str, bool run,
         grab_ledge(want.normalized() * std::max(wanted * dt, step_probe));
     }
 
+    if (low) {
+        std::swap(body_, stair_body_);
+    } else if (on_floor_before && moving > 1.0f) {
+        pass_stair_edge(h, before, dt);
+    }
+
     track_stuck(dt, want.length() > 1.0f,
                 retroeng::distance(position, before));
+}
+
+// DOS puts the soldier a whole picture's way ahead and looks for room only
+// there (FUN_0012b18c), so on a stair his head passes the edge of a slab that
+// leaves one step a few units short. The port's ticks are shorter and stop at
+// the edge: there the move is made again with a lower body (#107).
+void PlayerController::pass_stair_edge(const Vec3& horizontal,
+                                       const Vec3& before, float dt) {
+    const auto gone = [&] {
+        return Vec3{position.x - before.x, 0.0f, position.z - before.z}
+            .length();
+    };
+    const float stopped_at = gone();
+    if (foot != FootRules::Dos ||
+        stopped_at > horizontal.length() * dt * 0.5f ||
+        !stair_ahead(before, horizontal.normalized())) {
+        return;
+    }
+
+    const PlayerController stopped = *this;
+    std::swap(body_, stair_body_);
+    position = before;
+    velocity = horizontal;
+    move_and_slide(dt, true);
+    if (on_wall_) {
+        step_up(horizontal, horizontal.length() * dt);
+    }
+    std::swap(body_, stair_body_);
+    if (gone() <= stopped_at + skin) {
+        *this = stopped;
+    }
+}
+
+bool PlayerController::stair_ahead(const Vec3& feet, const Vec3& way) const {
+    for (const float ahead : {0.0f, body_radius, 2.0f * body_radius}) {
+        const Vec3 from =
+            feet + way * ahead + Vec3{0.0f, dos_floor_snap, 0.0f};
+        Hit hit;
+        if (world_->raycast(from, -Vec3::unit_y(), 2.0f * dos_floor_snap,
+                            hit) &&
+            hit.normal.y >= floor_min_y &&
+            std::fabs(hit.point.y - feet.y) > stair_min_rise) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void PlayerController::step_bob(float dt, float forward_speed,

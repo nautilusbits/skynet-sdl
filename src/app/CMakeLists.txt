@@ -66,9 +66,9 @@ if(ANDROID)
     # SDL's activity loads libSDL3.so and libmain.so and calls SDL_main, so the
     # same main() becomes the app's native library (as the engine's sandbox).
     add_library(main SHARED main.cpp)
-    # The log's [Start] line (no commit here: the app has its own version).
+    # The log's [Start] line and the cache's build (cmake/commit.cmake).
     target_compile_definitions(main PRIVATE
-        SKYNET_FULL_VERSION="${PROJECT_VERSION}")
+        SKYNET_FULL_VERSION="${SKYNET_FULL_VERSION}")
     target_link_libraries(main PRIVATE
         skynet_app skynet_game retroeng_render retroeng_audio retroeng_platform
         SDL3::SDL3 skynet_warnings)
@@ -80,47 +80,7 @@ else()
     set_target_properties(skynet PROPERTIES OUTPUT_NAME "skynet-sdl")
     skynet_gui_exe(skynet)
     skynet_exe_resources(skynet skynet-sdl skynet.ico)
-    # The log's [Start] line: the version and the commit, as C#'s
-    # InformationalVersion ("1.6.2+<sha>"); only main.cpp gets it, so a new
-    # commit does not rebuild the game.
-    find_package(Git QUIET)
-    set(SKYNET_COMMIT "")
-    if(GIT_FOUND)
-        execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
-            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-            OUTPUT_VARIABLE SKYNET_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE
-            ERROR_QUIET)
-        # A new commit configures again, so the line names the built one.
-        execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --git-path HEAD
-            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-            OUTPUT_VARIABLE SKYNET_GIT_HEAD OUTPUT_STRIP_TRAILING_WHITESPACE
-            ERROR_QUIET)
-        execute_process(COMMAND "${GIT_EXECUTABLE}" symbolic-ref -q HEAD
-            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-            OUTPUT_VARIABLE SKYNET_GIT_REF OUTPUT_STRIP_TRAILING_WHITESPACE
-            ERROR_QUIET)
-        set(SKYNET_GIT_WATCH "${SKYNET_GIT_HEAD}")
-        if(SKYNET_GIT_REF)
-            execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse
-                    --git-path "${SKYNET_GIT_REF}"
-                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-                OUTPUT_VARIABLE SKYNET_GIT_REF_FILE
-                OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-            list(APPEND SKYNET_GIT_WATCH "${SKYNET_GIT_REF_FILE}")
-        endif()
-        foreach(watched IN LISTS SKYNET_GIT_WATCH)
-            get_filename_component(watched "${watched}" ABSOLUTE
-                BASE_DIR "${PROJECT_SOURCE_DIR}")
-            if(EXISTS "${watched}")
-                set_property(DIRECTORY APPEND PROPERTY
-                    CMAKE_CONFIGURE_DEPENDS "${watched}")
-            endif()
-        endforeach()
-    endif()
-    set(SKYNET_FULL_VERSION "${PROJECT_VERSION}")
-    if(SKYNET_COMMIT)
-        set(SKYNET_FULL_VERSION "${PROJECT_VERSION}+${SKYNET_COMMIT}")
-    endif()
+    # The log's [Start] line and the cache's build (cmake/commit.cmake).
     target_compile_definitions(skynet PRIVATE
         SKYNET_FULL_VERSION="${SKYNET_FULL_VERSION}")
     target_link_libraries(skynet PRIVATE

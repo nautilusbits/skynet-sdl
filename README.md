@@ -169,11 +169,11 @@ The developer console (the `` ` `` key): [docs/console.md](docs/console.md).
 ## Building from source
 
 The engine is not in this repository. Build against the public
-[RetroEng SDK 1.0.0](https://github.com/nautilusbits/retroeng-packages/releases/tag/sdk-1.0.0):
+[RetroEng SDK 1.1.2](https://github.com/nautilusbits/retroeng-packages/releases/tag/sdk-1.1.2):
 
 ```
-build.cmd -DSKYNET_RETROENG_SDK=C:/sdk/retroeng-sdk-1.0.0-windows-x64
-./build.sh -DSKYNET_RETROENG_SDK=$HOME/sdk/retroeng-sdk-1.0.0-linux-x64
+build.cmd -DSKYNET_RETROENG_SDK=C:/sdk/retroeng-sdk-1.1.2-windows-x64
+./build.sh -DSKYNET_RETROENG_SDK=$HOME/sdk/retroeng-sdk-1.1.2-linux-x64
 ```
 
 The build fetches its own pinned compiler (Zig), CMake and Ninja. Details,

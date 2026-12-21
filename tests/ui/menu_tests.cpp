@@ -842,6 +842,25 @@ void test_view_styles() {
     CHECK(!ascii.edges);
 }
 
+/// `renderer view`'s words: the engine's debug views, by name either way.
+void test_view_modes() {
+    using retroeng::render::ViewMode;
+    using skynet::menu::ViewStyles;
+
+    CHECK(ViewStyles::view_from("normal") == ViewMode::Normal);
+    CHECK(ViewStyles::view_from("Wireframe") == ViewMode::Wireframe);
+    CHECK(ViewStyles::view_from("UNLIT") == ViewMode::Unlit);
+    CHECK(!ViewStyles::view_from("lit").has_value());
+    for (const ViewMode mode :
+         {ViewMode::Normal, ViewMode::Wireframe, ViewMode::Unlit}) {
+        CHECK(ViewStyles::view_from(ViewStyles::view_word(mode)) == mode);
+    }
+
+    const std::string help = ViewStyles::renderer_help;
+    CHECK(help.find("view") != std::string::npos);
+    CHECK(help.find("not saved") != std::string::npos);
+}
+
 /// A first run's file: every action's keys and buttons, once.
 void test_first_run_settings() {
     retroeng::platform::ActionSet actions;
@@ -1408,6 +1427,10 @@ TEST_CASE("menu: test list scroll") {
 
 TEST_CASE("menu: test view styles") {
     test_view_styles();
+}
+
+TEST_CASE("menu: test view modes") {
+    test_view_modes();
 }
 
 TEST_CASE("menu: test menu frame") {

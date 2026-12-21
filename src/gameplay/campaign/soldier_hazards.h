@@ -64,9 +64,9 @@ public:
     /// 0x338/1024 of the bar lost, heart2 from 0x39c, each not over itself.
     void heartbeat(Play play, float clock);
 
-    /// The heartbeat for `health` of Soldier::max_health: heart1, heart2,
-    /// or -1 for none.
-    static int heartbeat_sound(float health);
+    /// The heartbeat for `health` of a `full` bar (Soldier::full_health):
+    /// heart1, heart2, or -1 for none.
+    static int heartbeat_sound(float health, float full);
 
     static constexpr int heart_slow = 0x15;
     static constexpr int heart_fast = 0x16;

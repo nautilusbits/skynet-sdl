@@ -6,6 +6,7 @@
 //   MAP.210 mission 1 Playing; feet 1200 64 -3400; yaw 90 pitch 0
 //   on foot; health 1000, armour 0 %
 //   robots 12 alive, 3 dead, 2 waiting; path vehicles 1 moving, 0 finished of 3
+//   draws/triangles: scene 120/7000, shadows 300/21000, HUD 40/1800, post 6/12
 //   mission 1: objectives 5, done 2, left 3
 //     [M2] Destroy the radar dish.
 //   > [M2] @1a2b3 act 27 <- switch @1a000 act 2C trigger  1234 u
@@ -16,6 +17,7 @@
 
 #include "retroeng/core/math.h"
 #include "retroeng/core/overlay_text.h"
+#include "retroeng/render/view.h"
 
 namespace skynet::devtools {
 
@@ -70,6 +72,9 @@ public:
 
     static std::vector<std::string> player(const PlayerSample& p);
     static std::string robots(const RobotSample& r);
+
+    /// The last frame's draw calls and triangles by pass group.
+    static std::string passes(const retroeng::render::RenderStats& s);
 
     /// The counter, the entries still to come, the pointer and its note.
     static std::vector<std::string> objectives(const ObjectiveReport& o);

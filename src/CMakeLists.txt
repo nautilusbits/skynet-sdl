@@ -31,6 +31,8 @@ target_link_libraries(skynet_game INTERFACE skynet_ui)
 target_compile_definitions(skynet_game INTERFACE
     SKYNET_VERSION="${PROJECT_VERSION}")
 
+include("${PROJECT_SOURCE_DIR}/cmake/commit.cmake")
+
 # The editor is a desktop app; the Android packaging ships the game alone.
 if(NOT ANDROID)
     add_subdirectory(editor)

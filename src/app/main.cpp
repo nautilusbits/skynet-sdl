@@ -60,6 +60,7 @@
 #include "settings/menu_settings.h"
 #include "net/dm_dedicated_runner.h"
 #include "net/dm_headless.h"
+#include "storage/cache_version.h"
 #include "storage/data_dialogs.h"
 #include "storage/data_root.h"
 #include "storage/user_folder.h"
@@ -468,6 +469,10 @@ int main(int argc, char** argv) {
                     ", " + std::to_string(cores) + " cores)");
         }
     }
+
+    // Another build's cache goes before anything reads it.
+    skynet::storage::CacheVersion::refresh(skynet::storage::cache_folder(),
+                                           SKYNET_FULL_VERSION);
 
     // G6: older builds' light bakes beside the game: the cache holds them now.
     skynet::enhanced::IrradianceFiles::remove_legacy(

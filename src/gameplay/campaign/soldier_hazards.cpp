@@ -185,17 +185,20 @@ void SoldierHazards::heartbeat(Play play, float clock) {
         return;
     }
 
-    const int sound = heartbeat_sound(soldier_.health);
+    const int sound = heartbeat_sound(soldier_.health, soldier_.full_health);
     if (sound >= 0) {
         sounds_.once(sound, clock);
     }
 }
 
-int SoldierHazards::heartbeat_sound(float health) {
+int SoldierHazards::heartbeat_sound(float health, float full) {
+    if (full <= 0.0f) {
+        return -1;
+    }
+
     // DOS: lost x 1024 / max, whole 1024ths (idiv).
-    const float lost = std::clamp(Soldier::max_health - health, 0.0f,
-                                  Soldier::max_health);
-    const int share = static_cast<int>(lost * whole_bar / Soldier::max_health);
+    const float lost = std::clamp(full - health, 0.0f, full);
+    const int share = static_cast<int>(lost * whole_bar / full);
     if (share >= fast_from) {
         return heart_fast;
     }

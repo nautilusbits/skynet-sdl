@@ -3,7 +3,7 @@
 // Port of SkyNet.Formats/VidFile.cs: an XnGine movie (.VID: LOGO, OPENING,
 // SEQ10..., Future Shock's BEGIN), read one frame at a time.
 //
-//   header  "VID\0" u8 2, u16 frames, u16 width, u16 height, u16 frame ticks,
+//   header  "VID\0" u8 version (2), u16 frames, u16 width, u16 height, u16 frame ticks,
 //           u16 ?   (15 bytes)
 //   blocks  u8 type, then:
 //     0x02  768 bytes of 6-bit RGB: the palette from here on (the first
@@ -16,9 +16,11 @@
 //     0x01  u16 extra ticks, changes from pixel 0 (RLE: n < 0x80 literals;
 //           0x80+n: skip n)
 //     0x04  u16 extra ticks, u16 row, changes from that row (as 0x01)
-//     0x00  nothing; 0x14 the end
+//     0x00  u16 extra ticks, a whole frame, width x height bytes as they are
+//     0x14  the end
 //
-// RLE ends at a 0 byte or the frame's last pixel. A frame lasts (frame ticks
+// RLE ends at a 0 byte or the frame's last pixel; from version 2 on one more
+// byte follows changes that reach the last pixel (SKYNET.EXE 0x143ac8). A frame lasts (frame ticks
 // + its extra ticks) x 185 samples, its sound block's length exactly: the
 // sound and the frames share one clock.
 
@@ -53,7 +55,7 @@ public:
 
     int width() const { return width_; }
     int height() const { return height_; }
-    /// Frames in the file (the header's count, checked by a scan at open).
+    /// Frames in the file (the header's count, less when the blocks end before it).
     int frame_count() const {
         return static_cast<int>(start_ticks_.size()) - 1;
     }
@@ -82,12 +84,14 @@ public:
     bool next();
 
 private:
-    VidFile(std::unique_ptr<std::istream> stream, int width, int height,
+    VidFile(std::unique_ptr<std::istream> stream, int version, int width,
+            int height,
             std::shared_ptr<const Palette> palette,
             std::vector<long long> start_ticks,
             std::vector<std::uint8_t> audio, int audio_rate);
 
     std::unique_ptr<std::istream> stream_;
+    int version_;
     int width_ = 0;
     int height_ = 0;
     std::shared_ptr<const Palette> palette_;

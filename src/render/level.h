@@ -184,6 +184,8 @@ public:
     static constexpr int water_shimmer_lines = 200;
     /// The shimmer's steps per second.
     static constexpr int water_shimmer_steps = 24;
+    /// The enhanced look's shimmer: frame pixels a water pixel reads aside.
+    static constexpr int water_ripple_px = 4;
 
     /// The far clip and the depth-cue start per Detail, world units.
     static const std::array<float, 3>& detail_far();
@@ -367,6 +369,13 @@ public:
         bool cued, float start, float far, std::optional<float> clip,
         const Vec4& colour = Vec4{0.0f, 0.0f, 0.0f, 0.0f});
 
+    /// The enhanced look's water past the plane at world Y `surface`: `look`
+    /// (WaterLook::surface) as its blend form, at shimmer frame `step`, on a
+    /// frame `frame_lines` pixels high.
+    static retroeng::render::PlaneGrade water_grade(const Vec4& look,
+                                                    float surface, int step,
+                                                    int frame_lines);
+
     /// The renderer's scene state for this level: the HAZE.000 table and,
     /// outdoors, the depth cue from the cue start to the far clip (row 63 down
     /// to row 0) with nothing beyond. The original look; the enhanced look
@@ -541,6 +550,9 @@ private:
     /// The moon's disc and halo round `d`: as wide and tall as the DOS quad,
     /// facing the eye.
     std::vector<Vertex> night_moon_vertices(const Vec3& d) const;
+    /// An index texture showing `rgba` (sRGB, `side` square) in the enhanced
+    /// look, for the night's textured quads.
+    TextureHandle night_image(const std::vector<std::uint8_t>& rgba, int side);
 
     retroeng::render::Renderer* renderer_ = nullptr;
     /// The mods' surfaces kept across maps (null: made in this map's scope).
@@ -635,9 +647,12 @@ private:
     MeshHandle night_moon_;
     std::vector<std::uint16_t> night_moon_indices_;
     Material night_added_;
+    /// night_added_ over the stars' soft dot and the moon's image.
+    Material night_star_material_;
+    Material night_moon_material_;
     float night_pixel_ = 0.0f;
     std::vector<Vec2> moon_places_;
-    std::vector<std::uint32_t> moon_colours_;
+    std::vector<Vec2> moon_uvs_;
     Vec3 night_moon_way_;
 
     MeshHandle moon_;

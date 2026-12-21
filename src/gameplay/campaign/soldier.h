@@ -28,6 +28,8 @@ public:
     explicit Soldier(player::PlayerController& player) : player_(&player) {}
 
     float health = max_health;
+    /// The full bar of the game played: a deathmatch's is DOS's 150.
+    float full_health = max_health;
     /// 0..1 of the bar.
     float armour = 0.0f;
     /// Takes no damage (a scripted run, a cheat).

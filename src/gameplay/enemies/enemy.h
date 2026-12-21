@@ -269,6 +269,8 @@ public:
     /// Enemy::bomb_speed down, falling Enemy::bomb_fall. By default a shot
     /// straight down.
     virtual void bomb(Enemy& robot, int ammo_type, const retroeng::Vec3& at);
+    /// The radial blast of ammo `ammo_type` (its strength S, Blast); 0: none.
+    virtual float blast_strength(int ammo_type) const;
     virtual void raise_death_act(int act, int marker, Enemy& robot) = 0;
     /// EnemyKill ran (the wreck parts, the blasts); true for a trap's bang.
     virtual void destroyed(Enemy& robot, bool trap) = 0;
@@ -856,6 +858,10 @@ private:
     bool clear_shot(const EnemyPart& part, const retroeng::Vec3& muzzle,
                     const retroeng::Vec3& aim,
                     const retroeng::Vec3& player);
+    /// The gun's blast at `aim` would reach this robot or another, and it has
+    /// a gun without one.
+    bool hurts_robots(const formats::AisFire& fire,
+                      const retroeng::Vec3& aim) const;
     bool floor_ray(const retroeng::Vec3& at, float top, float bottom,
                    bool floor_only, retroeng::physics::Hit& hit);
     /// DOS turret state 2 (FUN_00137965), once per tick: the head tracks the

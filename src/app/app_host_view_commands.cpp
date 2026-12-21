@@ -24,6 +24,7 @@ using hud::HudStyle;
 using menu::ViewStyles;
 using retroeng::render::AsciiColour;
 using retroeng::render::RenderStyle;
+using retroeng::render::ViewMode;
 
 }  // namespace
 
@@ -133,8 +134,12 @@ void AppHost::register_style_commands() {
 
     commands_->add(
         "renderer",
-        "renderer [default|ascii|engraving] [source|green|amber]",
+        "renderer [default|ascii|engraving] [source|green|amber] | renderer "
+        "view [normal|wireframe|unlit]",
         [this](const commands::CommandArgs& args) {
+            if (args.optional_word(0) == "view") {
+                return view_command(args);
+            }
             if (!args.optional_word(0)) {
                 settings_.style = ViewStyles::step(settings_.style, 1);
             } else if (const std::optional<RenderStyle> style =
@@ -172,6 +177,20 @@ void AppHost::register_style_commands() {
             return "renderer " + name + ", ascii " + colour + " (this run)";
         },
         ViewStyles::renderer_help);
+}
+
+std::string AppHost::view_command(const commands::CommandArgs& args) {
+    // A debug view on the renderer only: MenuSettings has no field for it,
+    // so it is never saved. No word: the current one.
+    if (args.optional_word(1)) {
+        const std::optional<ViewMode> mode = ViewStyles::view_from(args.word(1));
+        if (!mode) {
+            throw commands::CommandUsageException();
+        }
+        renderer_->set_view_mode(*mode);
+    }
+    return "renderer view " + ViewStyles::view_word(renderer_->view_mode()) +
+           " (this run, not saved)";
 }
 
 }  // namespace skynet::app

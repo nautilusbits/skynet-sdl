@@ -77,7 +77,8 @@ char lower_ascii(char c) {
 // Enemy.FlyingNames.Contains: OrdinalIgnoreCase over the ASCII names.
 bool is_flying_name(std::string_view name) {
     static constexpr std::string_view names[] = {"globe", "drone", "scout",
-                                                 "hk_ftr", "hk_bmbr"};
+                                                 "hvrtnk", "hk_ftr", "hk_bmbr",
+                                                 "flencer"};
     for (const std::string_view candidate : names) {
         if (candidate.size() != name.size()) {
             continue;

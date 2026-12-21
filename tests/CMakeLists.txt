@@ -103,6 +103,9 @@ set(skynet_test_sources
     gameplay/robot_witness_tests.cpp
     gameplay/robot_slope_tests.cpp
     gameplay/robot_contact_tests.cpp
+    # Robots a switch lets in (#113)
+    gameplay/robot_spawn_tests.cpp
+    gameplay/stair_headroom_tests.cpp
     # G5: campaign integration
     gameplay/session_dos_tests.cpp
     # G8a: menus, HUD, movies
@@ -169,9 +172,13 @@ set(skynet_test_sources
     gameplay/turret_sight_tests.cpp
     # Walkers on the floor under them (#87)
     gameplay/walker_floor_tests.cpp
+    # Robots nobody can see indoors are not drawn (cell PVS)
+    gameplay/robot_cull_tests.cpp
     # The master server and the game with it (DmMasterTests.cs,
     # ConfigSampleTests.cs)
     net/dm_master_tests.cpp
+    # Another build's cache is deleted (#112)
+    app/cache_version_tests.cpp
     # Android's storage setup (StorageTests.cs)
     app/setup_storage_tests.cpp
     app/data_setup_tests.cpp

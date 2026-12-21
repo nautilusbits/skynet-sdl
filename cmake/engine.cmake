@@ -10,7 +10,7 @@
 set(SKYNET_RETROENG_SDK "" CACHE PATH
     "An unpacked RetroEng SDK (empty: the source checkout)")
 if(SKYNET_RETROENG_SDK)
-    find_package(RetroEng 1.0 CONFIG REQUIRED
+    find_package(RetroEng 1.1 CONFIG REQUIRED
         PATHS "${SKYNET_RETROENG_SDK}/lib/cmake/RetroEng"
         NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
     message(STATUS

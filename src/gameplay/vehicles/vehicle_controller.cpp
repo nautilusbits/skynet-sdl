@@ -60,6 +60,8 @@ void VehicleController::enter(missions::VehicleMode mode, bool entry_rise) {
     wheel_ = 0.0f;
     tilt_pitch_ = tilt_roll_ = roll_ = 0.0f;
     yaw_rate_ = pitch_rate_ = 0.0f;
+    hk_mouse_ = retroeng::Vec2{};
+    hk_mouse_age_ = hk_mouse_hold_ = hk_mouse_ticks;
     aim_yaw = aim_pitch = 0.0f;
     dip_ = lean_ = 0.0f;
     engine_pitch_ = 1.0f;
@@ -609,8 +611,21 @@ void VehicleController::hover(float dt, float fwd_in, float str_in, float vert,
 
 void VehicleController::turn_hk(float dt, float turn, float tilt,
                                 retroeng::Vec2 mouse) {
-    // A mouse move this tick sets the target (pixels a DOS frame x 16
-    // 2048ths a second), else the keys do.
+    // A mouse move sets the target (pixels a DOS frame x 16 2048ths a
+    // second), else the keys do. DOS read the mouse once a picture; here a
+    // slow picture leaves ticks without motion, which would slew the turn
+    // back to nothing (#110). So a move spreads over the ticks since the one
+    // before it and holds as long.
+    hk_mouse_age_ = std::min(hk_mouse_age_ + 1, hk_mouse_ticks);
+    if (mouse.x != 0.0f || mouse.y != 0.0f) {
+        const float share = 1.0f / static_cast<float>(hk_mouse_age_);
+        hk_mouse_ = retroeng::Vec2{mouse.x * share, mouse.y * share};
+        hk_mouse_hold_ = hk_mouse_age_;
+        hk_mouse_age_ = 0;
+    } else if (hk_mouse_age_ >= hk_mouse_hold_) {
+        hk_mouse_ = retroeng::Vec2{};
+    }
+    mouse = hk_mouse_;
     const float per_pixel =
         hk_mouse_rate * player::PlayerController::mouse_radians / (dt * dos_fps);
     const float want_yaw =

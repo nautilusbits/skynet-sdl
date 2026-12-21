@@ -20,7 +20,7 @@
 //    walks onto a floor up to 25 over the feet and counts a higher one as a
 //    wall (FUN_0012b18c, 0x12b6aa: cmp edi, -0x19). The deathmatch keeps the
 //    port's 80 (then 48, 24, 12), which its bots' meshes are baked for;
-//  - crouch drops the eye to 35 at 100 u/s; while the eye is not at 75 he
+//  - crouch drops the eye to 35 at 100 u/s, only on the ground; while the eye is not at 75 he
 //    cannot move: every speed is zeroed (FUN_0012ae00), so there is no
 //    crouch-walking (the body stays);
 //  - noclip flies along the view at 3500 u/s (x 2.5 running) through everything.
@@ -119,6 +119,8 @@ public:
     /// How far down a floor is followed: DOS's probe (0x12b6aa), the
     /// deathmatch's snap.
     static constexpr float dos_floor_snap = 25.0f;
+    /// A slope too steep to stand on carries a crouch this close to the feet.
+    static constexpr float ground_touch = 2.0f;
     static constexpr float floor_snap = 150.0f;
     static constexpr float fall_safe_speed = 396.0f;
     static constexpr float fall_points_per_unit = 1113.0f / 256.0f;
@@ -137,6 +139,11 @@ public:
     static constexpr float mouse_radians = 0.176f * 3.14159274f / 180.0f;
     static constexpr float body_radius = 15.0f;
     static constexpr float body_height = 83.0f;
+    /// The body that passes a slab's edge over a stair, and the overlap that
+    /// tells the two apart.
+    static constexpr float stair_body_height = 62.0f;
+    static constexpr float low_slack = 0.5f;
+    static constexpr float stair_min_rise = 2.0f;
     /// How far clear of a surface a move stops.
     static constexpr float skin = 0.25f;
     /// Anti-wedge (fly_camera.gd _track_stuck): this long pushing without
@@ -271,6 +278,14 @@ private:
 
     void snapshot();
     void walk(float dt, float fwd, float str, bool run, bool jump_held);
+    /// The feet on a floor or on a slope too steep for one.
+    bool on_ground() const;
+    /// A walk from `before` a slab's edge over a stair stopped, made again.
+    void pass_stair_edge(const retroeng::Vec3& horizontal,
+                         const retroeng::Vec3& before, float dt);
+    /// A floor a step higher or lower along `way`.
+    bool stair_ahead(const retroeng::Vec3& feet,
+                     const retroeng::Vec3& way) const;
     void track_stuck(float dt, bool wants_move, float moved);
     void move_and_slide(float dt, bool on_floor_before);
     void step_up(const retroeng::Vec3& horizontal, float advance);
@@ -292,6 +307,7 @@ private:
 
     retroeng::physics::CollisionWorld* world_ = nullptr;
     retroeng::physics::SphereBody body_;
+    retroeng::physics::SphereBody stair_body_;
     retroeng::Vec3 previous_;
     float previous_eye_ = eye_height;
     float bob_phase_ = 0.0f;

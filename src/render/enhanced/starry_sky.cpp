@@ -24,6 +24,22 @@ constexpr float pi = 3.14159265358979323846f;
 constexpr float tau = 2.0f * pi;
 /// The Milky Way's half width (degrees).
 constexpr float band_width = 7.0f;
+/// The Milky Way's mottle: its noise's steps round the band.
+constexpr int mottle_steps = 256;
+/// The moon's soft limb (disc radii): the ring mesh's last ring, 1/48.
+constexpr float limb_width = 1.0f / 48.0f;
+
+/// Two packed colours mixed byte by byte: `t` 0 is `a`, 1 is `b`.
+std::uint32_t blended(std::uint32_t a, std::uint32_t b, float t) {
+    std::uint32_t out = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
+        const float x = static_cast<float>((a >> shift) & 0xffu);
+        const float y = static_cast<float>((b >> shift) & 0xffu);
+        out |= static_cast<std::uint32_t>(std::lround(x + (y - x) * t))
+               << shift;
+    }
+    return out;
+}
 
 /// A float as the table writes it: 0.035, not 0.03500000014901161.
 double rounded(float value) {
@@ -104,9 +120,16 @@ std::vector<NightStar> StarrySky::stars(
 
 StarrySky::StarMesh StarrySky::star_mesh(const std::vector<NightStar>& stars,
                                          float distance, float pixel) {
+    // A star's quad: corners (x, y) in its plane, r out from the centre each
+    // way, and where they fall on the dot.
+    static const std::array<Vec2, star_corners> corners{
+        Vec2{-1.0f, -1.0f}, Vec2{1.0f, -1.0f}, Vec2{1.0f, 1.0f},
+        Vec2{-1.0f, 1.0f}};
+    static constexpr std::array<std::uint16_t, 6> quad{0, 1, 2, 0, 2, 3};
+
     StarMesh out;
-    out.vertices.resize(stars.size() * static_cast<std::size_t>(star_rim + 1));
-    out.indices.resize(stars.size() * static_cast<std::size_t>(star_rim) * 3);
+    out.vertices.resize(stars.size() * static_cast<std::size_t>(star_corners));
+    out.indices.resize(stars.size() * quad.size());
 
     std::size_t v = 0;
     std::size_t n = 0;
@@ -119,25 +142,45 @@ StarrySky::StarMesh StarrySky::star_mesh(const std::vector<NightStar>& stars,
         const Vec3 w = retroeng::cross(s.way, u);
         const Vec3 c = s.way * distance;
         const float r = pixel * s.pixels;
-        const auto centre = static_cast<std::uint16_t>(v);
-        out.vertices[v++] = retroeng::render::Vertex{
-            c, retroeng::Vec2::zero(),
-            packed(s.colour * fade(s.way.y), 1.0f)};
-        for (int k = 0; k < star_rim; ++k) {
-            const float a =
-                static_cast<float>(k) * tau / static_cast<float>(star_rim);
+        const std::uint32_t colour = packed(s.colour * fade(s.way.y), 1.0f);
+        const auto first = static_cast<std::uint16_t>(v);
+        for (const Vec2& k : corners) {
             out.vertices[v++] = retroeng::render::Vertex{
-                c + (u * std::cos(a) + w * std::sin(a)) * r,
-                retroeng::Vec2::zero(), packed(Vec3::zero(), 0.0f)};
-            out.indices[n++] = centre;
-            out.indices[n++] =
-                static_cast<std::uint16_t>(centre + 1 + k);
-            out.indices[n++] = static_cast<std::uint16_t>(
-                centre + 1 + (k + 1) % star_rim);
+                c + (u * k.x + w * k.y) * r,
+                Vec2{(k.x + 1.0f) * 0.5f, (1.0f - k.y) * 0.5f}, colour};
+        }
+        for (std::uint16_t i : quad) {
+            out.indices[n++] = static_cast<std::uint16_t>(first + i);
         }
     }
 
     return out;
+}
+
+std::vector<std::uint8_t> StarrySky::star_dot_image() {
+    // The old 6-point fan's falloff: the sRGB light linear in the radius,
+    // e.g. half way out half the centre's sRGB value.
+    constexpr int side = star_dot_side;
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(side * side) * 4);
+    for (int y = 0; y < side; ++y) {
+        for (int x = 0; x < side; ++x) {
+            const Vec2 p{(static_cast<float>(x) + 0.5f) * 2.0f /
+                                 static_cast<float>(side) -
+                             1.0f,
+                         (static_cast<float>(y) + 0.5f) * 2.0f /
+                                 static_cast<float>(side) -
+                             1.0f};
+            const float light = std::max(0.0f, 1.0f - p.length());
+            const auto value =
+                static_cast<std::uint8_t>(std::round(light * 255.0f));
+            const std::size_t i = static_cast<std::size_t>(y * side + x) * 4;
+            rgba[i] = value;
+            rgba[i + 1] = value;
+            rgba[i + 2] = value;
+            rgba[i + 3] = 255;
+        }
+    }
+    return rgba;
 }
 
 StarrySky::BandMesh StarrySky::band_mesh(const NightLook& look,
@@ -159,11 +202,14 @@ StarrySky::BandMesh StarrySky::band_mesh(const NightLook& look,
             const float e = off * pi / 180.0f;
             const Vec3 way = along * std::cos(e) + band_pole() * std::sin(e);
             const float across = off / band_width;
+            // The mottle keeps its scale in angle whatever band_segments.
+            const float m = static_cast<float>(s * mottle_steps) /
+                            static_cast<float>(band_segments);
             const float mottle =
                 0.45f +
-                0.55f * noise(static_cast<float>(s) * 0.11f,
+                0.55f * noise(m * 0.11f,
                               static_cast<float>(r) * 0.7f) *
-                    (0.6f + 0.4f * noise(static_cast<float>(s) * 0.37f + 17.0f,
+                    (0.6f + 0.4f * noise(m * 0.37f + 17.0f,
                                          static_cast<float>(r) * 1.3f));
             const float light = band_light * look.milky_way *
                                 std::exp(-across * across) * mottle *
@@ -212,60 +258,54 @@ std::optional<retroeng::render::CloudLayer> StarrySky::clouds_of(
     return layer;
 }
 
-MoonMesh StarrySky::moon_mesh(const NightLook& look,
-                              const std::vector<std::uint8_t>* albedo,
-                              int side) {
-    const int rings = moon_rings + halo_rings;
+MoonMesh StarrySky::moon_mesh() {
+    // One quad over the image: the disc and halo are its texels, not
+    // vertices (the 160 x 58 ring mesh was 18.4k triangles).
     MoonMesh out;
-    out.places.resize(static_cast<std::size_t>(1 + rings * moon_segments));
-    out.colours.resize(out.places.size());
-    out.places[0] = Vec2::zero();
-    out.colours[0] = moon_colour(albedo, side, Vec2::zero());
-    for (int r = 1; r <= rings; ++r) {
-        // The disc's rings even out to its rim, the halo's spread out past it.
-        const float radius =
-            r <= moon_rings
-                ? static_cast<float>(r) / static_cast<float>(moon_rings)
-                : 1.0f + (halo_reach - 1.0f) *
-                             std::pow(static_cast<float>(r - moon_rings) /
-                                          static_cast<float>(halo_rings),
-                                      1.5f);
-        for (int s = 0; s < moon_segments; ++s) {
-            const float a = static_cast<float>(s) * tau /
-                            static_cast<float>(moon_segments);
-            const Vec2 p = Vec2{std::cos(a), std::sin(a)} * radius;
-            const std::size_t i = static_cast<std::size_t>(
-                1 + (r - 1) * moon_segments + s);
-            out.places[i] = p;
-            out.colours[i] = r < moon_rings ? moon_colour(albedo, side, p)
-                                            : halo(look, radius);
-        }
-    }
-
-    out.indices.reserve(static_cast<std::size_t>(moon_segments) * 6 *
-                        static_cast<std::size_t>(rings));
-    for (int s = 0; s < moon_segments; ++s) {
-        const int t = (s + 1) % moon_segments;
-        out.indices.push_back(0);
-        out.indices.push_back(static_cast<std::uint16_t>(1 + s));
-        out.indices.push_back(static_cast<std::uint16_t>(1 + t));
-        for (int r = 1; r < rings; ++r) {
-            const auto a = static_cast<std::uint16_t>(
-                1 + (r - 1) * moon_segments + s);
-            const auto b = static_cast<std::uint16_t>(
-                1 + (r - 1) * moon_segments + t);
-            out.indices.push_back(a);
-            out.indices.push_back(
-                static_cast<std::uint16_t>(a + moon_segments));
-            out.indices.push_back(
-                static_cast<std::uint16_t>(b + moon_segments));
-            out.indices.push_back(a);
-            out.indices.push_back(
-                static_cast<std::uint16_t>(b + moon_segments));
-            out.indices.push_back(b);
-        }
-    }
+    out.places = {Vec2{-halo_reach, -halo_reach}, Vec2{halo_reach, -halo_reach},
+                  Vec2{halo_reach, halo_reach}, Vec2{-halo_reach, halo_reach}};
+    out.uvs = {Vec2{0.0f, 1.0f}, Vec2{1.0f, 1.0f}, Vec2{1.0f, 0.0f},
+               Vec2{0.0f, 0.0f}};
+    out.indices = {0, 1, 2, 0, 2, 3};
     return out;
+}
+
+std::vector<std::uint8_t> StarrySky::moon_image(
+    const NightLook& look, const std::vector<std::uint8_t>* albedo, int side) {
+    constexpr int size = moon_image_side;
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(size * size) * 4);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            // The texel's centre in disc radii, y up.
+            const Vec2 p{((static_cast<float>(x) + 0.5f) * 2.0f /
+                              static_cast<float>(size) -
+                          1.0f) *
+                             halo_reach,
+                         (1.0f - (static_cast<float>(y) + 0.5f) * 2.0f /
+                                     static_cast<float>(size)) *
+                             halo_reach};
+            const float radius = p.length();
+            std::uint32_t colour = radius < 1.0f
+                                       ? packed(moon_light(albedo, side, p), 1.0f)
+                                       : halo(look, radius);
+
+            // A soft limb: the disc's edge fades into the halo over its last
+            // limb_width radii (sRGB, as vertex colours blend).
+            const float inner = 1.0f - limb_width;
+            if (radius >= inner && radius < 1.0f) {
+                const std::uint32_t edge =
+                    packed(moon_light(albedo, side, p * (inner / radius)), 1.0f);
+                colour = blended(edge, halo(look, 1.0f),
+                                 (radius - inner) / limb_width);
+            }
+            const std::size_t i = static_cast<std::size_t>(y * size + x) * 4;
+            rgba[i] = static_cast<std::uint8_t>(colour & 0xffu);
+            rgba[i + 1] = static_cast<std::uint8_t>((colour >> 8) & 0xffu);
+            rgba[i + 2] = static_cast<std::uint8_t>((colour >> 16) & 0xffu);
+            rgba[i + 3] = 255;
+        }
+    }
+    return rgba;
 }
 
 Vec3 StarrySky::moon_light(const std::vector<std::uint8_t>* albedo, int side,
@@ -352,11 +392,6 @@ std::uint8_t StarrySky::byte(float linear_value) {
 Vec3 StarrySky::linear(const Vec3& colour) {
     return Vec3{srgb::to_linear(colour.x), srgb::to_linear(colour.y),
                 srgb::to_linear(colour.z)};
-}
-
-std::uint32_t StarrySky::moon_colour(
-    const std::vector<std::uint8_t>* albedo, int side, const Vec2& p) {
-    return packed(moon_light(albedo, side, p), 1.0f);
 }
 
 std::uint32_t StarrySky::halo(const NightLook& look, float radius) {

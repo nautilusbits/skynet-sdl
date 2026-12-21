@@ -75,11 +75,11 @@ struct NightStar {
     float pixels = 1.0f;
 };
 
-/// The moon's disc and halo in its own plane: each point's place (x right, y up,
-/// 1 the disc's radius) and colour.
+/// The moon's quad in its own plane: each corner's place (x right, y up, 1 the
+/// disc's radius) and its place on StarrySky::moon_image (v down).
 struct MoonMesh {
     std::vector<Vec2> places;
-    std::vector<std::uint32_t> colours;
+    std::vector<Vec2> uvs;
     std::vector<std::uint16_t> indices;
 };
 
@@ -90,19 +90,20 @@ public:
     /// The share of the faint stars crowded into the Milky Way.
     static constexpr float band_share = 0.35f;
     /// The band's strip: segments along it and rows across it, its brightness.
-    static constexpr int band_segments = 256;
+    static constexpr int band_segments = 64;
     static constexpr int band_rows = 13;
     static constexpr float band_light = 0.014f;
     /// The stars and the band fade in over the horizon up to this (sine of the
     /// elevation).
     static constexpr float horizon_fade = 0.12f;
-    /// A star's rim points (its soft dot).
-    static constexpr int star_rim = 6;
-    /// The moon disc's rings and segments, and the halo's rings out to
+    /// A star: one quad over the soft dot (star_dot_image, star_dot_side
+    /// texels square).
+    static constexpr int star_corners = 4;
+    static constexpr int star_dot_side = 32;
+    /// The moon: one quad over moon_image (moon_image_side texels square, the
+    /// disc ~244 of them; ~280 px on screen at 3440 x 1440), the halo out to
     /// halo_reach radii.
-    static constexpr int moon_rings = 48;
-    static constexpr int moon_segments = 160;
-    static constexpr int halo_rings = 10;
+    static constexpr int moon_image_side = 512;
     static constexpr float halo_reach = 2.1f;
     /// The halo's strength at the rim and its colour (linear).
     static constexpr float halo_alpha = 0.2f;
@@ -133,13 +134,18 @@ public:
         const std::vector<std::pair<Vec3, Vec3>>& dos);
 
     /// The stars as soft dots `pixel` units across a pixel at the sky's
-    /// distance: a centre and star_rim dark rim points each (drawn added).
+    /// distance: a quad each over star_dot_image, tinted by the star's colour
+    /// (drawn added).
     struct StarMesh {
         std::vector<retroeng::render::Vertex> vertices;
         std::vector<std::uint16_t> indices;
     };
     static StarMesh star_mesh(const std::vector<NightStar>& stars,
                               float distance, float pixel);
+
+    /// The soft dot (sRGB RGBA, star_dot_side square): bright at the centre,
+    /// falling to black at the quad's inscribed circle.
+    static std::vector<std::uint8_t> star_dot_image();
 
     /// The Milky Way: a strip band_rows rows across its great circle, its light
     /// falling off across it and mottled along it (drawn added), dark under the
@@ -155,11 +161,15 @@ public:
     static std::optional<retroeng::render::CloudLayer> clouds_of(
         const NightLook& look, const Vec3& moon);
 
-    /// The moon's disc and halo in its own plane, each point's place (x right, y
-    /// up, 1 the disc's radius) and colour. `albedo`: the near side's grey,
-    /// `side` texels square (0: an even grey).
-    static MoonMesh moon_mesh(const NightLook& look,
-                              const std::vector<std::uint8_t>* albedo, int side);
+    /// The moon's quad, halo_reach radii each way.
+    static MoonMesh moon_mesh();
+
+    /// The moon's disc and halo (sRGB RGBA, moon_image_side square, row 0 at
+    /// the top): moon_light inside the disc, the halo past it, black beyond.
+    /// `albedo`: the near side's grey, `side` texels square (0: an even grey).
+    static std::vector<std::uint8_t> moon_image(
+        const NightLook& look, const std::vector<std::uint8_t>* albedo,
+        int side);
 
     /// The moon's linear colour at `p` on its disc (unit radius): the albedo
     /// lifted and gained, darkened to the limb, a little brighter on the lit
@@ -184,8 +194,6 @@ private:
     static std::uint32_t packed(const Vec3& linear, float alpha);
     static std::uint8_t byte(float linear_value);
     static Vec3 linear(const Vec3& colour);
-    static std::uint32_t moon_colour(const std::vector<std::uint8_t>* albedo,
-                                     int side, const Vec2& p);
     /// The halo past the rim: its colour, fading out to halo_reach radii.
     static std::uint32_t halo(const NightLook& look, float radius);
     /// The near side's grey at `p` (bilinear; y up).

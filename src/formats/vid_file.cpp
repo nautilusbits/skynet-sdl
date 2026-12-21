@@ -19,6 +19,8 @@ constexpr int palette_bytes = 768;
 constexpr int time_constant_base = 256;
 constexpr int sound_blaster_clock = 1'000'000;
 constexpr int run_flag = 0x80;
+// From this version on a byte follows a changed frame filled to its last pixel.
+constexpr int filled_mark_version = 2;
 // The largest picture the game shows (its menus' 320 x 200; the hi-res set's
 // 640 x 480): a bigger header is no movie.
 constexpr int max_width = 640;
@@ -28,14 +30,25 @@ constexpr int min_rate = 4000;
 constexpr int max_rate = 48000;
 
 enum class Block : std::uint8_t {
-    Null = 0x00,
+    Raw = 0x00,
     Delta = 0x01,
     Palette = 0x02,
     Key = 0x03,
     DeltaFromRow = 0x04,
-    End = 0x14,
     SoundStart = 0x7C,
     Sound = 0x7D,
+};
+
+// The header's picture size and its version byte.
+struct Shape {
+    int width = 0;
+    int height = 0;
+    int version = 0;
+
+    std::size_t pixels() const {
+        return static_cast<std::size_t>(width) *
+               static_cast<std::size_t>(height);
+    }
 };
 
 // What 0x80 + n means: a run of one colour (a whole frame) or n pixels left
@@ -95,22 +108,21 @@ std::shared_ptr<const Palette> read_palette(std::istream& in) {
 
 // RLE into pixels from pos: n < 0x80 copies n bytes; 0x80 + n repeats the
 // next byte n times (a whole frame) or skips n pixels (changes); 0 or the
-// last pixel ends it.
-void rle(std::istream& in, std::vector<std::uint8_t>& pixels, std::size_t pos,
+// last pixel ends it. True: the last pixel did.
+bool rle(std::istream& in, std::vector<std::uint8_t>& pixels, std::size_t pos,
          Fill fill, Pass pass) {
     const std::size_t size = pixels.size();
     while (pos < size) {
         const int code = read_u8(in);
         if (code == 0) {
-            return;
+            return false;
         }
 
         if (code < run_flag) {
-            if (static_cast<std::size_t>(code) > size - pos) {
-                throw BadVid("VID literal run past the frame");
-            }
-            read_into(in, pixels.data() + pos, static_cast<std::size_t>(code));
-            pos += static_cast<std::size_t>(code);
+            const std::size_t run =
+                std::min(static_cast<std::size_t>(code), size - pos);
+            read_into(in, pixels.data() + pos, run);
+            pos += run;
             continue;
         }
 
@@ -125,35 +137,45 @@ void rle(std::istream& in, std::vector<std::uint8_t>& pixels, std::size_t pos,
         }
         pos += count;
     }
+    return true;
 }
 
 // A frame block decoded into pixels (Scan: only walked); its extra ticks,
 // nullopt for a block that is no frame.
 std::optional<int> video(Block block, std::istream& in,
-                         std::vector<std::uint8_t>& pixels, int width,
+                         std::vector<std::uint8_t>& pixels, const Shape& shape,
                          Pass pass) {
-    if (block != Block::Key && block != Block::Delta &&
+    if (block != Block::Raw && block != Block::Key && block != Block::Delta &&
         block != Block::DeltaFromRow) {
         return std::nullopt;
     }
 
     const int extra = read_u16(in);
+    if (block == Block::Raw) {
+        read_into(in, pixels.data(), pixels.size());
+        return extra;
+    }
+
     const std::size_t start =
         block == Block::DeltaFromRow
             ? static_cast<std::size_t>(read_u16(in)) *
-                  static_cast<std::size_t>(width)
+                  static_cast<std::size_t>(shape.width)
             : 0;
     if (start > pixels.size()) {
         throw BadVid("VID row past the frame");
     }
 
-    rle(in, pixels, start, block == Block::Key ? Fill::Runs : Fill::Skips,
-        pass);
+    const Fill fill = block == Block::Key ? Fill::Runs : Fill::Skips;
+    const bool empty = start == pixels.size();
+    const bool filled = rle(in, pixels, start, fill, pass);
+    if (filled && !empty && fill == Fill::Skips &&
+        shape.version >= filled_mark_version) {
+        read_u8(in);
+    }
     return extra;
 }
 
-// Past a block that is no frame and no palette: the sound (read at open) or
-// nothing.
+// Past a block that is no frame and no palette: the sound (read at open).
 void skip_block(Block block, std::istream& in) {
     if (block == Block::SoundStart) {
         skip(in, 3);  // u16 0, u8 time constant
@@ -164,9 +186,7 @@ void skip_block(Block block, std::istream& in) {
         return;
     }
 
-    if (block != Block::Null) {
-        throw BadVid("VID block");
-    }
+    throw BadVid("VID block");
 }
 
 struct Scanned {
@@ -176,18 +196,15 @@ struct Scanned {
 };
 
 // The block walk once: each frame's start tick (the last entry is the end)
-// and the sound.
-Scanned scan(std::istream& in, int width, int height, int frame_ticks) {
+// and the sound. As DOS's player it ends with the header's last frame, or
+// before it at the end block or an unknown one.
+Scanned scan(std::istream& in, const Shape& shape, int frames,
+             int frame_ticks) {
     Scanned out;
     out.starts.push_back(0);
-    std::vector<std::uint8_t> scratch(static_cast<std::size_t>(width) *
-                                      static_cast<std::size_t>(height));
-    while (true) {
+    std::vector<std::uint8_t> scratch(shape.pixels());
+    while (static_cast<int>(out.starts.size()) <= frames) {
         const auto block = static_cast<Block>(read_u8(in));
-        if (block == Block::End) {
-            return out;
-        }
-
         if (block == Block::Palette) {
             skip(in, palette_bytes);
             continue;
@@ -210,22 +227,25 @@ Scanned scan(std::istream& in, int width, int height, int frame_ticks) {
         }
 
         if (const std::optional<int> extra =
-                video(block, in, scratch, width, Pass::Scan)) {
+                video(block, in, scratch, shape, Pass::Scan)) {
             out.starts.push_back(out.starts.back() + frame_ticks + *extra);
             continue;
         }
 
-        skip_block(block, in);
+        break;
     }
+    return out;
 }
 
 }  // namespace
 
-VidFile::VidFile(std::unique_ptr<std::istream> stream, int width, int height,
+VidFile::VidFile(std::unique_ptr<std::istream> stream, int version, int width,
+                 int height,
                  std::shared_ptr<const Palette> palette,
                  std::vector<long long> start_ticks,
                  std::vector<std::uint8_t> audio, int audio_rate)
     : stream_(std::move(stream)),
+      version_(version),
       width_(width),
       height_(height),
       palette_(std::move(palette)),
@@ -247,7 +267,7 @@ std::unique_ptr<VidFile> VidFile::open(std::unique_ptr<std::istream> stream) {
         if (in.gcount() != magic_size) {
             return nullptr;
         }
-        read_u8(in);
+        const int version = read_u8(in);
         const int frames = read_u16(in);
         const int width = read_u16(in);
         const int height = read_u16(in);
@@ -260,15 +280,16 @@ std::unique_ptr<VidFile> VidFile::open(std::unique_ptr<std::istream> stream) {
         }
 
         std::shared_ptr<const Palette> palette = read_palette(in);
-        Scanned scanned = scan(in, width, height, ticks);
-        if (static_cast<int>(scanned.starts.size()) - 1 != frames) {
+        Scanned scanned = scan(in, Shape{width, height, version},
+                               frames, ticks);
+        if (scanned.starts.size() < 2) {
             return nullptr;
         }
 
         in.clear();
         in.seekg(header_size, std::ios::beg);
         return std::unique_ptr<VidFile>(new VidFile(
-            std::move(stream), width, height, std::move(palette),
+            std::move(stream), version, width, height, std::move(palette),
             std::move(scanned.starts), std::move(scanned.audio),
             scanned.rate));
     } catch (const BadVid&) {
@@ -308,7 +329,8 @@ bool VidFile::next() {
                 continue;
             }
 
-            if (!video(block, *stream_, pixels_, width_, Pass::Decode)) {
+            if (!video(block, *stream_, pixels_,
+                       Shape{width_, height_, version_}, Pass::Decode)) {
                 skip_block(block, *stream_);
                 continue;
             }

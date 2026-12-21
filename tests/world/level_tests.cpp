@@ -885,6 +885,20 @@ void level_query_tests() {
         near(static_cast<float>(HazeTable::steps - 1), clip->last_level);
         CHECK(clip->beyond == retroeng::render::FogBeyond::Clip);
     }
+
+    // The enhanced water grade: the blend form of the fit past the plane, its
+    // shimmer in frame pixels (1440 lines: 4 px reads aside, no DOS-pixel
+    // blocks at the water's edges), never coarser than DOS's 200 lines.
+    const retroeng::render::PlaneGrade grade =
+        Level::water_grade(Vec4{0.5f, 0.25f, 1.0f, 0.2f}, 207.0f, 3, 1440);
+    near(1.0f, grade.plane.normal.y);
+    near(-207.0f, grade.plane.d);
+    near_vec(Vec3{0.8f, 0.8f, 0.8f}, grade.scale);
+    near_vec(Vec3{0.1f, 0.05f, 0.2f}, grade.offset);
+    CHECK_EQ(1440 / Level::water_ripple_px, grade.shimmer_lines);
+    CHECK_EQ(3, grade.step);
+    CHECK_EQ(Level::water_shimmer_lines,
+             Level::water_grade(Vec4{}, 0.0f, 0, 240).shimmer_lines);
 }
 
 // ---- Baked buckets and the world mesh ----------------------------------------

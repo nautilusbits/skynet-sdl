@@ -39,6 +39,7 @@
 #include "gameplay/campaign/win_movie_slot.h"
 #include "gameplay/campaign/session_commands.h"
 #include "gameplay/campaign/soldier_hazards.h"
+#include "net/dm_protocol.h"
 #include "gameplay/enemies/enemy.h"
 #include "gameplay/enemies/robot_colliders.h"
 #include "gameplay/enemies/robots.h"
@@ -168,12 +169,19 @@ void drowning_hit_shows_no_flash() {
 void heartbeat_below_a_fifth() {
     // DOS 0x122de1: lost x 1024 / 1000 from 0x338 (824) heart1, from 0x39c
     // (924) heart2.
-    CHECK_EQ(-1, SoldierHazards::heartbeat_sound(Soldier::max_health));
-    CHECK_EQ(-1, SoldierHazards::heartbeat_sound(196.0f));
-    CHECK_EQ(SoldierHazards::heart_slow, SoldierHazards::heartbeat_sound(195.0f));
-    CHECK_EQ(SoldierHazards::heart_slow, SoldierHazards::heartbeat_sound(98.0f));
-    CHECK_EQ(SoldierHazards::heart_fast, SoldierHazards::heartbeat_sound(97.0f));
-    CHECK_EQ(SoldierHazards::heart_fast, SoldierHazards::heartbeat_sound(1.0f));
+    CHECK_EQ(-1, SoldierHazards::heartbeat_sound(Soldier::max_health, Soldier::max_health));
+    CHECK_EQ(-1, SoldierHazards::heartbeat_sound(196.0f, Soldier::max_health));
+    CHECK_EQ(SoldierHazards::heart_slow, SoldierHazards::heartbeat_sound(195.0f, Soldier::max_health));
+    CHECK_EQ(SoldierHazards::heart_slow, SoldierHazards::heartbeat_sound(98.0f, Soldier::max_health));
+    CHECK_EQ(SoldierHazards::heart_fast, SoldierHazards::heartbeat_sound(97.0f, Soldier::max_health));
+    CHECK_EQ(SoldierHazards::heart_fast, SoldierHazards::heartbeat_sound(1.0f, Soldier::max_health));
+
+    // A deathmatch's full bar is 150: silent there, the same shares below.
+    const float dm = skynet::net::DmProtocol::dos_health;
+    CHECK_EQ(-1, SoldierHazards::heartbeat_sound(dm, dm));
+    CHECK_EQ(-1, SoldierHazards::heartbeat_sound(30.0f, dm));
+    CHECK_EQ(SoldierHazards::heart_slow, SoldierHazards::heartbeat_sound(29.0f, dm));
+    CHECK_EQ(SoldierHazards::heart_fast, SoldierHazards::heartbeat_sound(14.0f, dm));
 }
 
 void blast_measures_to_the_eye() {

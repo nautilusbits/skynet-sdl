@@ -33,6 +33,7 @@ void RobotFrame::clear() {
     count = 0;
     ais = nullptr;
     wrecks.clear();
+    pvs = nullptr;
 }
 
 enemies::RobotShot& RobotFrame::next() {
@@ -76,6 +77,9 @@ void EnemyRenderer::capture(const enemies::Robots& robots, RobotFrame& frame,
     frame.ais = retroeng::PhaseRef<const formats::AisData>(&robots.ais(),
                                                            session_);
     capture_nav(robots, frame);
+    if (level_ != nullptr && !level_->outdoor()) {
+        frame.pvs = robots.pvs();
+    }
 
     for (const std::unique_ptr<enemies::Enemy>& owned : robots.all()) {
         enemies::Enemy& robot = *owned;
@@ -150,11 +154,29 @@ void EnemyRenderer::draw_nav(const RobotFrame& frame) {
     nav_lines_->draw(*frame.nav_outline, frame.nav_paths);
 }
 
+void EnemyRenderer::look_from_eye(const RobotFrame& frame) {
+    if (level_ == nullptr || level_->outdoor()) {
+        view_.look(nullptr, retroeng::Vec3{}, visibility::PvsReach::Sight);
+        return;
+    }
+
+    // Only the enhanced look throws shadows: the second hop.
+    const visibility::PvsReach reach = look() == Look::Enhanced
+                                           ? visibility::PvsReach::Shadow
+                                           : visibility::PvsReach::Sight;
+    view_.look(frame.pvs, level_->lod_view().eye, reach);
+}
+
 void EnemyRenderer::draw(RobotFrame& frame, std::int64_t now_ms) {
     const Look want = look();
+    look_from_eye(frame);
     for (int i = 0; i < frame.count; ++i) {
         const enemies::RobotShot& shot = frame.shots[static_cast<std::size_t>(i)];
+        // Its pose is kept (not swept) while it is out of sight.
         enemies::RobotPose& pose = looks_.pose(shot, want, frame.ais.get());
+        if (!view_.draws(shot.world().translation())) {
+            continue;
+        }
         pose.apply(shot, now_ms);
         draw_pose(pose, shot, now_ms);
     }
@@ -163,7 +185,8 @@ void EnemyRenderer::draw(RobotFrame& frame, std::int64_t now_ms) {
 
     looks_.sweep();
     for (const RobotPart& wreck : frame.wrecks) {
-        if (wreck.model == nullptr) {
+        if (wreck.model == nullptr ||
+            !view_.draws(wreck.world.translation())) {
             continue;
         }
 

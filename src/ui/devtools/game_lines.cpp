@@ -61,6 +61,16 @@ std::string GameLines::robots(const RobotSample& r) {
            std::to_string(r.path_total);
 }
 
+std::string GameLines::passes(const retroeng::render::RenderStats& s) {
+    const auto pair = [](const retroeng::render::PassCounts& c) {
+        return std::to_string(c.draw_calls) + "/" +
+               std::to_string(c.triangles);
+    };
+    return "draws/triangles: scene " + pair(s.scene) + ", shadows " +
+           pair(s.shadows) + ", HUD " + pair(s.canvas) + ", post " +
+           pair(s.post);
+}
+
 std::vector<std::string> GameLines::objectives(const ObjectiveReport& o) {
     if (o.mission <= 0) {
         return {"no mission"};

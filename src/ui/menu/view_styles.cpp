@@ -16,6 +16,7 @@ using retroeng::render::AsciiTint;
 using retroeng::render::EngravingStyle;
 using retroeng::render::Renderer;
 using retroeng::render::RenderStyle;
+using retroeng::render::ViewMode;
 
 namespace {
 
@@ -92,6 +93,29 @@ std::optional<AsciiColour> ViewStyles::colour_from(std::string_view word) {
         return AsciiColour::Amber;
     }
     return std::nullopt;
+}
+
+std::optional<ViewMode> ViewStyles::view_from(std::string_view word) {
+    const std::string key = lower_ascii(word);
+    for (const ViewMode mode :
+         {ViewMode::Normal, ViewMode::Wireframe, ViewMode::Unlit}) {
+        if (key == view_word(mode)) {
+            return mode;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string ViewStyles::view_word(ViewMode mode) {
+    switch (mode) {
+        case ViewMode::Wireframe:
+            return "wireframe";
+        case ViewMode::Unlit:
+            return "unlit";
+        case ViewMode::Normal:
+            break;
+    }
+    return "normal";
 }
 
 RenderStyle ViewStyles::step(RenderStyle s, int step) {

@@ -8,6 +8,7 @@
 #include "data/game_tables.h"
 #include "editor/editor_clock.h"
 #include "editor/editor_prefs.h"
+#include "editor/editor_arena.h"
 #include "editor/editor_robots.h"
 #include "editor/editor_session.h"
 #include "editor/editor_window.h"
@@ -80,6 +81,10 @@ bool ShownLevel::load(const retroeng::WorldInstance& info) {
                                  *window_.renderer(), *session_.data(), *level_)
                            : nullptr;
 
+    // The vehicles and players the deathmatch markers stand for.
+    arena_ = std::make_unique<EditorArena>(*window_.renderer(),
+                                           *session_.data(), *level_);
+
     // FLAT: the level's solids drawn untextured in place of its own.
     flat_.reset();
     if (view_.surfaces == Surfaces::Flat) {
@@ -94,6 +99,7 @@ bool ShownLevel::load(const retroeng::WorldInstance& info) {
 void ShownLevel::unload() {
     flat_.reset();
     robots_.reset();
+    arena_.reset();
     release_resources();
     if (released) {
         released();
@@ -108,6 +114,7 @@ void ShownLevel::unload() {
 void ShownLevel::unload_for_preview() {
     flat_.reset();
     robots_.reset();
+    arena_.reset();
     release_resources();
     if (released) {
         released();
@@ -197,6 +204,11 @@ void ShownLevel::draw(const retroeng::Vec3& eye, float pixel,
     // The robots stand as the game leaves them on entering (View > Robots).
     if (robots_) {
         robots_->draw(now_ns() / 1'000'000);
+    }
+
+    // What stands on the markers shows and hides with them (View > Markers).
+    if (arena_ && view_.markers) {
+        arena_->draw(now_ns() / 1'000'000);
     }
 }
 

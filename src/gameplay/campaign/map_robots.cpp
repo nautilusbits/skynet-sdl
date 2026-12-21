@@ -11,6 +11,7 @@
 #include "gameplay/enemies/robot_nav.h"
 #include "gameplay/player/player_start.h"
 #include "gameplay/weapons/weapon_system.h"
+#include "world/visibility/cell_pvs.h"
 
 namespace skynet::campaign {
 
@@ -59,6 +60,7 @@ void MapRobots::place(MapState& state, int number,
     };
     robots_ = std::move(robots);
     bake_nav(*state.map, number);
+    bake_pvs(*state.map, number);
 }
 
 void MapRobots::drop() {
@@ -120,6 +122,23 @@ void MapRobots::bake_nav(const formats::MapFile& map, int number) {
                   number);
     robots_->set_nav(enemies::RobotNav::bake(*world_.level(), *robots_, extra,
                                              label, nav_cache_folder_));
+}
+
+void MapRobots::bake_pvs(const formats::MapFile& map, int number) {
+    // Headless sessions (tests, tools) set no cache and draw nothing.
+    if (map.is_outdoor() || nav_cache_folder_.empty() || !robots_ ||
+        world_.level() == nullptr) {
+        return;
+    }
+
+    // "skynet-MAP.214" (the cache's name); the level world counts doors open.
+    char label[32];
+    std::snprintf(label, sizeof(label), "%s-MAP.%03d",
+                  data_.game() == formats::GameKind::SkyNet ? "skynet"
+                                                            : "shock",
+                  number);
+    robots_->set_pvs(
+        visibility::CellPvs::get(label, *world_.level(), nav_cache_folder_));
 }
 
 }  // namespace skynet::campaign

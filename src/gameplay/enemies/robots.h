@@ -41,6 +41,10 @@ struct ShotReport;
 struct AmmoRecord;
 }  // namespace skynet::weapons
 
+namespace skynet::visibility {
+class CellPvs;
+}  // namespace skynet::visibility
+
 namespace skynet::enemies {
 
 class Robots : public EnemyContext {
@@ -90,6 +94,7 @@ public:
     void shoot(Enemy& robot, int ammo_type, const retroeng::Vec3& muzzle,
                const retroeng::Vec3& dir, float speed) override;
     void bomb(Enemy& robot, int ammo_type, const retroeng::Vec3& at) override;
+    float blast_strength(int ammo_type) const override;
     void raise_death_act(int act, int marker, Enemy& robot) override;
     void destroyed(Enemy& robot, bool trap) override;
     /// A DOS frame began this tick: robots roll their fire once a frame
@@ -173,6 +178,14 @@ public:
 
     /// The walkers' nav meshes, baked once when IMPROVED plays (RobotNav).
     void set_nav(std::shared_ptr<RobotNav> nav) { nav_ = std::move(nav); }
+
+    /// The indoor map's cell PVS the renderer culls with; null: all drawn.
+    const std::shared_ptr<const visibility::CellPvs>& pvs() const {
+        return pvs_;
+    }
+    void set_pvs(std::shared_ptr<const visibility::CellPvs> pvs) {
+        pvs_ = std::move(pvs);
+    }
     std::vector<Enemy*> active() const;
     /// The wreck parts the destroyed robots threw (DOS state-1 actors),
     /// flying until they go off.
@@ -352,6 +365,7 @@ private:
     bool hold_fire_ = false;
     /// The walkers' nav meshes (Improved AI's paths); null: none baked.
     std::shared_ptr<RobotNav> nav_;
+    std::shared_ptr<const visibility::CellPvs> pvs_;
     Wreckage wreckage_;
     int ticked_ = 0;
     double clock_ = 0.0;

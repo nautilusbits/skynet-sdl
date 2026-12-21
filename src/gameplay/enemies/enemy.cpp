@@ -185,6 +185,8 @@ void EnemyContext::bomb(Enemy& robot, int ammo_type, const retroeng::Vec3& at) {
           Enemy::bomb_speed);
 }
 
+float EnemyContext::blast_strength(int) const { return 0.0f; }
+
 retroeng::SimRandom EnemyContext::new_improved_rng() {
     return retroeng::SimRandom(mix(all().size()));
 }
@@ -249,7 +251,7 @@ Enemy::Enemy(EnemyContext& ctx, int type, const retroeng::Vec3& position,
         "msslpodl", "hvyplsm", "hvybrrl", "hmslpodl", "hmslpodr",
         "bosstrrt", "bossgun", "grabbase"};
     static const std::unordered_set<std::string> flying = {
-        "globe", "drone", "scout", "hk_ftr", "hk_bmbr", "flencer"};
+        "globe", "drone", "scout", "hvrtnk", "hk_ftr", "hk_bmbr", "flencer"};
     static const std::unordered_set<std::string> passive = {"boxtrck"};
 
     const std::string name = type_ != nullptr ? type_->name : "";
@@ -1784,7 +1786,8 @@ void Enemy::try_fire(EnemyPart& part, const formats::AisFire& fire, float dt,
     const int r = rounded_radius(part.blast_pad());
     const retroeng::Vec3 start =
         muzzle + retroeng::normalize(aim - muzzle) * static_cast<float>(r + (r >> 4));
-    if (improved && !clear_shot(part, start, aim, player)) {
+    if (improved && (hurts_robots(fire, aim) ||
+                     !clear_shot(part, start, aim, player))) {
         return;
     }
 

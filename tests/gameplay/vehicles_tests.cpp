@@ -859,6 +859,37 @@ void hk_turn_test() {
     }
 }
 
+/// How far a second of a steady mouse turns the HK when its motion comes once
+/// every `every` ticks, as a slow picture delivers it.
+float hk_mouse_turn(int every) {
+    constexpr float pixels_per_tick = -8.0f;
+    CollisionWorld world;
+    PlayerController player(world);
+    player.spawn(Vec3{0.0f, 500.0f, 0.0f}, 0.0f);
+    VehicleController vehicle(world, player);
+    vehicle.enter(VehicleMode::Hk);
+    const PlayerActions actions = vehicle_actions();
+    for (int i = 0; i < 60; ++i) {
+        TickInput tick;
+        if (i % every == 0) {
+            tick.look_x = pixels_per_tick * static_cast<float>(every);
+        }
+        vehicle.step(player, tick, dt, actions);
+    }
+    return player.yaw;
+}
+
+void hk_mouse_rate_test() {
+    // #110: at 30 pictures a second every other tick has no motion, and the
+    // turn was slewed back to nothing before it built up.
+    const float smooth = hk_mouse_turn(1);
+    CHECK(smooth > 0.3f);
+    for (const int every : {2, 3, 4}) {
+        CAPTURE(every);
+        CHECK(near(smooth, hk_mouse_turn(every), smooth * 0.15f));
+    }
+}
+
 void hk_bank_test() {
     // Held TURN LEFT: the view banks into the turn by up to 0x80 of 2048
     // (22.5 degrees), slewing at 0xc000 a second (0x131600, 0x1049b0).
@@ -921,6 +952,10 @@ TEST_CASE("vehicles: hk sphere test") {
 
 TEST_CASE("vehicles: hk turn test") {
     hk_turn_test();
+}
+
+TEST_CASE("vehicles: the hk's mouse turns alike at any frame rate") {
+    hk_mouse_rate_test();
 }
 
 TEST_CASE("vehicles: hk bank test") {

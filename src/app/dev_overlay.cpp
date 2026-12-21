@@ -193,6 +193,7 @@ OverlaySample DevOverlay::sample(const DevScene& scene) {
 
     s.extra = devtools::GameLines::lines(
         player_of(scene), devtools::GameSamples::robots(scene.session), objectives_);
+    s.extra.push_back(devtools::GameLines::passes(stats));
     return s;
 }
 

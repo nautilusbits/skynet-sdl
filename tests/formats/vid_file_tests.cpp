@@ -103,6 +103,41 @@ void test_not_a_vid_is_null() {
     CHECK(open_bytes(cut) == nullptr);
 }
 
+// DOS's player (0x143ac8) copies a block 0 as a whole frame without RLE; the
+// Russian Future Shock's BEGIN is made of them (#109).
+void test_raw_frames() {
+    Bytes b;
+    b.ascii(std::string_view("VID\0", 4)).u8(2).u16(2).u16(4).u16(2).u16(4).u16(14);
+    b.u8(0x02).zeros(768);
+    b.u8(0x00).u16(0).u8(1).u8(2).u8(3).u8(4).u8(0x14).u8(0).u8(0x7D).u8(8);
+    b.u8(0x00).u16(1).u8(0).u8(9).u8(9).u8(9).u8(9).u8(9).u8(9).u8(9);
+    b.u8(0x14);
+    const auto vid = open_bytes(b.data());
+    REQUIRE(vid != nullptr);
+    CHECK_EQ(2, vid->frame_count());
+    CHECK(vid->next());
+    CHECK((vid->pixels() ==
+           std::vector<std::uint8_t>{1, 2, 3, 4, 0x14, 0, 0x7D, 8}));
+    CHECK(vid->next());
+    CHECK((vid->pixels() == std::vector<std::uint8_t>{0, 9, 9, 9, 9, 9, 9, 9}));
+}
+
+// DOS's player stops at the header's last frame, whatever follows, and at an
+// end block before it.
+void test_frame_count_ends_it() {
+    std::vector<std::uint8_t> tail = movie();
+    tail.back() = 0x55;
+    const auto longer = open_bytes(tail);
+    REQUIRE(longer != nullptr);
+    CHECK_EQ(2, longer->frame_count());
+
+    std::vector<std::uint8_t> more = movie();
+    more[5] = 9;
+    const auto shorter = open_bytes(more);
+    REQUIRE(shorter != nullptr);
+    CHECK_EQ(2, shorter->frame_count());
+}
+
 // A header of 65535 x 65535 (4 GB a frame) is refused, not allocated.
 void test_huge_size_is_null() {
     std::vector<std::uint8_t> bytes = movie();
@@ -313,6 +348,14 @@ TEST_CASE("vid_file: test frames and sound share one clock") {
 
 TEST_CASE("vid_file: test not a vid is null") {
     test_not_a_vid_is_null();
+}
+
+TEST_CASE("vid_file: test raw frames") {
+    test_raw_frames();
+}
+
+TEST_CASE("vid_file: test frame count ends it") {
+    test_frame_count_ends_it();
 }
 
 TEST_CASE("vid_file: test huge size is null") {

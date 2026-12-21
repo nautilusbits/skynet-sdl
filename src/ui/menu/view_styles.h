@@ -13,6 +13,7 @@
 #include "retroeng/core/math.h"
 #include "retroeng/render/render_style.h"
 #include "retroeng/render/renderer.h"
+#include "retroeng/render/view_mode.h"
 #include "settings/menu_settings.h"
 
 namespace skynet::menu {
@@ -41,7 +42,8 @@ public:
     /// The console's `renderer` help.
     static constexpr const char* renderer_help =
         "DISPLAY's RENDERER: the world as is, as ASCII glyphs or as an "
-        "engraving (no argument: the next); the ASCII colour";
+        "engraving (no argument: the next); the ASCII colour. view: the "
+        "engine's debug view, this run only (not saved)";
 
     /// The console's and `--renderer`'s words.
     static const std::vector<std::string>& words();
@@ -51,6 +53,11 @@ public:
     static std::optional<settings::RenderStyle> style_from(std::string_view word);
     /// The colour a word names (case-insensitive), nullopt when none.
     static std::optional<settings::AsciiColour> colour_from(std::string_view word);
+    /// The debug view a word names (case-insensitive), nullopt when none.
+    static std::optional<retroeng::render::ViewMode> view_from(
+        std::string_view word);
+    /// The console's word for a debug view.
+    static std::string view_word(retroeng::render::ViewMode mode);
 
     static settings::RenderStyle step(settings::RenderStyle s, int step);
     static settings::AsciiColour step(settings::AsciiColour c, int step);

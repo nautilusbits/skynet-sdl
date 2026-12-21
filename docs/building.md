@@ -11,8 +11,8 @@ SDK; its source is private.
 ## From the RetroEng SDK
 
 1. Download the archive of the platform you build for from
-   [RetroEng SDK 1.0.7](https://github.com/nautilusbits/retroeng-packages/releases/tag/sdk-1.0.7)
-   (`retroeng-sdk-1.0.7-windows-x64.zip`, `-linux-x64.tar.gz`,
+   [RetroEng SDK 1.1.2](https://github.com/nautilusbits/retroeng-packages/releases/tag/sdk-1.1.2)
+   (`retroeng-sdk-1.1.2-windows-x64.zip`, `-linux-x64.tar.gz`,
    `-android-arm64.tar.gz`) and check it against `SHA256SUMS`. The build does
    not fetch it.
 2. Unpack it. The folder to pass is the one holding `lib/cmake/RetroEng`.
@@ -21,13 +21,13 @@ SDK; its source is private.
 Windows (cmd):
 
 ```
-build.cmd -DSKYNET_RETROENG_SDK=C:/sdk/retroeng-sdk-1.0.7-windows-x64
+build.cmd -DSKYNET_RETROENG_SDK=C:/sdk/retroeng-sdk-1.1.2-windows-x64
 ```
 
 Linux:
 
 ```sh
-./build.sh -DSKYNET_RETROENG_SDK=$HOME/sdk/retroeng-sdk-1.0.7-linux-x64
+./build.sh -DSKYNET_RETROENG_SDK=$HOME/sdk/retroeng-sdk-1.1.2-linux-x64
 ```
 
 Android (the arm64 SDK; Gradle gets it as `-P`):

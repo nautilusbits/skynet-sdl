@@ -169,6 +169,8 @@ public:
     /// asks for 0x1000 (16 2048ths a second).
     static constexpr float hk_rate_slew = 0x600 * 3.14159274f / 1024.0f;
     static constexpr float hk_mouse_rate = 16.0f;
+    /// The most ticks one mouse move spreads over: 15 pictures a second.
+    static constexpr int hk_mouse_ticks = 4;
     /// The HK's bank (0x131600 end): toward a quarter of the yaw rate, none
     /// under 0x1000 (in 2048ths << 8), slewing at 0xc000 a second; the
     /// camera rolls by it (0x1049b0): 22.5 degrees at the full rate.
@@ -421,6 +423,11 @@ private:
     // The HK's turn rates (rad/s, 0x52204 yaw, 0x52200 pitch).
     float yaw_rate_ = 0.0f;
     float pitch_rate_ = 0.0f;
+    // The HK's mouse motion a tick, the ticks since it came and the ticks it
+    // holds.
+    retroeng::Vec2 hk_mouse_{};
+    int hk_mouse_age_ = hk_mouse_ticks;
+    int hk_mouse_hold_ = hk_mouse_ticks;
 };
 
 }  // namespace skynet::vehicles

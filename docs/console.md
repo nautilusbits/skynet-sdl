@@ -103,6 +103,7 @@ Unless noted, these change the setting for this run only.
 | `hud` | `<dos\|hires>` | the 320 x 200 panel or the 640 x 480 art | `hud hires` |
 | `hudstyle` | `<classic\|modern>` | DOS's panel or corner widgets over a full-frame view | `hudstyle modern` |
 | `renderer` | `[default\|ascii\|engraving] [source\|green\|amber]` | DISPLAY's RENDERER and the ASCII colour; no argument: the next renderer | `renderer ascii green` |
+| `renderer view` | `[normal\|wireframe\|unlit]` | the engine's debug view (scene only; HUD and menus as drawn); this run only, not saved; no word: the current one | `renderer view wireframe` |
 | `relief` | `[off\|low\|medium\|high]` | ENHANCED OPTIONS' SURFACE RELIEF (hi-res textures' normal and roughness maps); no argument: the next level | `relief high` |
 | `fps` | `[on\|off]` | the FPS readout (F11); kept in the settings | `fps on` |
 | `screenshot` | `<file.bmp>` | saves the next frame | `screenshot shot.bmp` |

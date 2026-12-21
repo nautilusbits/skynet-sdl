@@ -34,6 +34,8 @@ add_library(skynet_world STATIC
     night_moon.cpp
     sprite_rules.cpp
     terrain.cpp
+    visibility/cell_pvs.cpp
+    visibility/pvs_view.cpp
     water/water_breath.cpp
     water/water_level.cpp
     water/water_look.cpp
